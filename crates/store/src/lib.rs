@@ -2153,9 +2153,17 @@ mod tests {
         ];
         expected.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
         assert_eq!(got, expected);
-        assert_eq!(first[0].note, "Cadence 85 to 95 & stay seated.");
+        // A UTC event can share this day or fall on another day locally.
+        let sweet_spot = first
+            .iter()
+            .find(|plan| plan.name == "Sweet spot 3 x 12")
+            .unwrap();
+        assert_eq!(sweet_spot.note, "Cadence 85 to 95 & stay seated.");
         assert_eq!(store.workouts().unwrap().len(), 4 + 3);
-        assert_eq!(store.workout(first[0].workout_id).unwrap().blocks.len(), 8);
+        assert_eq!(
+            store.workout(sweet_spot.workout_id).unwrap().blocks.len(),
+            8
+        );
         // Again: the same entries, no new workout.
         store.apply_calendar(&fixture(), 1_800_000_100).unwrap();
         let again = planned(&store);
