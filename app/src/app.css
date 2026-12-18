@@ -1,0 +1,2106 @@
+:root {
+  color-scheme: dark;
+  --ink: #0e1417;
+  --bg: #0e1417;
+  --card: #172024;
+  --raised: #222e33;
+  --line: #344349;
+  --text: #f0f3f6;
+  --muted: #acbbc0;
+  --yellow: #ffd13b;
+  --red: #ff5b42;
+  --green: #39d39e;
+  --violet: #5d54e6;
+  --pink: #ff70b4;
+  --accent: #c1f56b;
+  --selected: #293e30;
+  --on-accent: var(--ink);
+  /* Power zones 1 to 7: blue, then the palette from easy green to hard violet. */
+  --z1: #4fa8f0;
+  --z2: var(--green);
+  --z3: var(--yellow);
+  --z4: #ff9a3c;
+  --z5: var(--red);
+  --z6: var(--pink);
+  --z7: var(--violet);
+  --turn: var(--z4);
+  --power: var(--green);
+  --hr: var(--red);
+  /* Lighter than --red, so error text reads on every surface. */
+  --danger: #ff7a66;
+  /* Steepness takes the zone colours: under 3 % is zone 1, over 9 % zone 5. */
+  --climb-0: var(--z1);
+  --climb-1: var(--z2);
+  --climb-2: var(--z3);
+  --climb-3: var(--z5);
+  --zone-off: #3a4450;
+  --display: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+main {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+::selection {
+  color: var(--ink);
+  background: var(--accent);
+}
+
+:root {
+  accent-color: var(--accent);
+  caret-color: var(--accent);
+  scrollbar-color: var(--line) var(--bg);
+}
+
+.dashboard {
+  --rail: 184px;
+  max-width: 1160px;
+  padding: 28px clamp(24px, 3vw, 48px);
+}
+
+#app:has(.dashboard) {
+  padding-left: 184px;
+}
+
+header {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--rail);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 24px 14px 16px;
+  background: #121b1e;
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+
+.brand, nav button, .utilities {
+  display: flex;
+  align-items: center;
+}
+
+.brand {
+  gap: 7px;
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+
+.brand b {
+  color: var(--accent);
+}
+
+nav {
+  display: grid;
+  gap: 5px;
+}
+
+.utilities {
+  margin-top: auto;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.utilities > button {
+  width: 100%;
+}
+
+.grow {
+  flex: 1;
+}
+
+h1,
+h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 800;
+}
+
+h1 {
+  font-size: 30px;
+  line-height: 36px;
+  letter-spacing: -0.035em;
+  font-weight: 720;
+}
+
+h2,
+legend {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+h1 .glyph,
+h2 .glyph {
+  vertical-align: -6px;
+}
+
+/* A small uppercase label over a card, as in the style guide. */
+.kicker {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+button,
+.button,
+input,
+select {
+  box-sizing: border-box;
+  height: 36px;
+  font: inherit;
+  color: inherit;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 0 12px;
+  transition:
+    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+input,
+select {
+  background: var(--card);
+}
+
+input[type="checkbox"] {
+  height: auto;
+  padding: 0;
+}
+
+input.watts {
+  width: 88px;
+}
+
+.button {
+  gap: 6px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* The file input stays focusable behind its label. */
+.button input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+button:not(:disabled),
+.button {
+  cursor: pointer;
+}
+
+button:hover:not(:disabled),
+.button:hover {
+  border-color: color-mix(in srgb, var(--text) 28%, transparent);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Faded, but its text stays at 3:1 or better; the colour buttons also lose their colour. */
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+button:is(.primary, .danger):disabled {
+  filter: saturate(0.3);
+}
+
+/* White over a 2 px gap: shows on the yellow buttons and on the dark alike. */
+:focus-visible,
+.button:focus-within {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* Navigation targets announce the destination and anchor the next Tab.
+   Keep the focus ring on interactive controls, including picker options. */
+:is([role="region"], h1, #calendar-detail)[tabindex="-1"]:focus {
+  outline: none;
+}
+
+button, .button {
+  font-weight: 550;
+}
+
+button.primary, button.danger {
+  color: var(--ink);
+  background: var(--accent);
+  border-color: transparent;
+  font-weight: 680;
+}
+
+button.danger {
+  background: var(--red);
+}
+
+button.primary:hover:not(:disabled), button.danger:hover:not(:disabled) {
+  filter: brightness(1.09);
+}
+
+/* A brand icon before a button's or a heading's text. */
+.glyph {
+  vertical-align: -5px;
+  margin-right: 2px;
+}
+
+button:is(.primary, .danger)[aria-busy="true"]::after {
+  border-top-color: var(--ink);
+}
+
+/* Modal dialogs: Confirm.svelte and the workout picker. */
+dialog.confirm,
+dialog.modal {
+  box-sizing: border-box;
+  width: 400px;
+  max-width: calc(100vw - 32px);
+  padding: 24px;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+dialog.confirm::backdrop,
+dialog.modal::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+dialog.confirm h2,
+dialog.modal h2 {
+  margin: 0 0 8px;
+}
+
+dialog.confirm p {
+  margin: 0 0 24px;
+  color: var(--muted);
+}
+
+dialog.confirm .spinner,
+dialog.modal .spinner {
+  margin-left: 0;
+}
+
+/* Page commands stay at the top right; modal decisions stay in their footer. */
+.trailing-actions {
+  justify-content: flex-end;
+}
+
+.title.title-commands {
+  align-items: flex-start;
+}
+
+.title-commands > :first-child {
+  flex: 1 1 16rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.title-commands > .trailing-actions {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+  max-width: 100%;
+}
+
+.trailing-actions > .saved {
+  order: 1;
+  flex-basis: 100%;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.quiet button {
+  background: transparent;
+  border-color: transparent;
+}
+
+nav button {
+  gap: 10px;
+  height: 42px;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+}
+
+nav button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--raised);
+}
+
+nav button[aria-current="page"] {
+  color: var(--accent);
+  background: var(--selected);
+  font-weight: 650;
+}
+
+@media (min-width: 1000px) {
+  nav .kicker { margin: 12px 12px 1px; font-size: 11px; letter-spacing: .1em }
+  nav .kicker:first-child { margin-top: 0 }
+  @media (max-height: 810px) {
+    header { gap: 10px; padding-block: 12px }
+    nav { gap: 2px }
+    nav button { height: 36px }
+    nav .kicker { margin-top: 6px }
+    .utilities { gap: 4px }
+  }
+  @media (max-height: 665px) {
+    nav .kicker { display: none }
+  }
+}
+
+@media (max-width: 999px) {
+  #app:has(.dashboard) { padding-left: 0 }
+  .dashboard { padding: 0 20px 20px }
+  header {
+    position: static;
+    width: auto;
+    margin: 0 -20px 18px;
+    padding: 12px 20px;
+    flex-flow: row wrap;
+    gap: 10px;
+    align-items: center;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  nav {
+    order: 1;
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    gap: 0;
+  }
+  nav button {
+    font-size: 13px;
+    padding: 0 6px;
+    gap: 4px;
+    height: 34px;
+  }
+  nav .kicker { display: none }
+  nav .glyph { width: 16px; margin: 0 }
+  .utilities { flex-direction: row; margin: 0 0 0 auto }
+  .utilities > button { width: auto }
+}
+
+@media (max-width: 890px) {
+  nav button { flex-direction: column; justify-content: center; height: 50px; gap: 2px; position: relative }
+  nav button .dot { position: absolute; right: 3px; top: 5px }
+}
+
+section {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 22px;
+  margin-bottom: 16px;
+}
+
+section > :last-child {
+  margin-bottom: 0;
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.title p {
+  margin: 4px 0 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+td,
+th {
+  height: 32px;
+  text-align: left;
+  padding: 8px 16px 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+th,
+dt {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+tr:last-child > * {
+  border-bottom: 0;
+}
+
+.number {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.actions {
+  text-align: right;
+  padding-right: 0;
+}
+
+.actions button {
+  margin-left: 4px;
+}
+
+.saved {
+  display: block;
+}
+
+.thumb {
+  width: 200px;
+}
+
+.thumb .elevation {
+  height: 32px;
+}
+
+.badge {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* Spinner: after the status text, and inside the button whose action runs. */
+.spinner,
+button[aria-busy="true"]::after {
+  content: "";
+  display: inline-block;
+  box-sizing: border-box;
+  width: 1em;
+  height: 1em;
+  margin: 0 8px;
+  vertical-align: -0.15em;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+button[aria-busy="true"]::after {
+  margin: 0 0 0 8px;
+}
+
+.status .spinner {
+  margin-left: 0;
+}
+
+/* The bar: filled to the fraction, or a stripe that runs when none is known. */
+.bar {
+  height: 6px;
+  margin-bottom: 12px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--raised);
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.25s linear;
+}
+
+.bar.running span {
+  width: 35%;
+  animation: run 1.2s ease-in-out infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+
+/* No motion: a "…" for the spinner, and a faint full bar for the stripe. */
+@media (prefers-reduced-motion: reduce) {
+  .spinner,
+  button[aria-busy="true"]::after {
+    content: "…";
+    width: auto;
+    height: auto;
+    border: 0;
+    animation: none;
+  }
+
+  .bar span {
+    transition: none;
+  }
+
+  .bar.running span {
+    width: 100%;
+    opacity: 0.4;
+    animation: none;
+  }
+}
+
+.error {
+  color: var(--danger);
+}
+
+pre.error {
+  font: inherit;
+  white-space: pre-wrap;
+}
+
+fieldset.profile-form {
+  display: grid;
+  grid-template-columns: 224px 120px;
+  gap: 8px 16px;
+  align-items: center;
+  border: 0;
+  padding: 0;
+  margin: 0 0 24px;
+}
+
+.profile-form legend {
+  padding: 0;
+  margin-bottom: 12px;
+}
+
+dl {
+  margin: 0;
+}
+
+dd {
+  margin: 0;
+}
+
+dd small {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 48px;
+  margin-bottom: 24px;
+}
+
+.summary dd {
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 40px;
+}
+
+.elevation {
+  display: block;
+  width: 100%;
+  height: 120px;
+}
+
+.climb-0 { --climb: var(--climb-0); }
+.climb-1 { --climb: var(--climb-1); }
+.climb-2 { --climb: var(--climb-2); }
+.climb-3 { --climb: var(--climb-3); }
+
+.elevation .area {
+  fill: var(--climb);
+  fill-opacity: 0.35;
+}
+
+.elevation path {
+  vector-effect: non-scaling-stroke;
+}
+
+.elevation .top {
+  fill: none;
+  stroke: var(--climb);
+  stroke-width: 2;
+}
+
+/* The ridden part steps back. */
+.elevation rect {
+  fill: var(--card);
+  opacity: 0.5;
+}
+
+.elevation line {
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+/* A line of no length with round ends stays round however the picture is stretched. */
+.dot {
+  stroke-linecap: round;
+}
+
+.elevation .dot {
+  stroke: var(--text);
+  stroke-width: 10;
+}
+
+.blocks {
+  display: block;
+  width: 100%;
+  height: 120px;
+}
+
+.blocks svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* The power profile: zone colours, a small gap, corners rounded by a stroke of the same colour. */
+.blocks polygon {
+  fill: var(--zone, var(--zone-off));
+  stroke: var(--zone, var(--zone-off));
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.blocks .ftp {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  opacity: 0.7;
+}
+
+.blocks text {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+/* The ridden part steps back. */
+.blocks .ridden {
+  fill: var(--card);
+  opacity: 0.5;
+}
+
+.blocks .now {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+.thumb .blocks {
+  height: 32px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 8px;
+  background: var(--climb);
+}
+
+.icon {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon-north {
+  fill: currentColor;
+}
+
+.zone-1 { --zone: var(--z1); }
+.zone-2 { --zone: var(--z2); }
+.zone-3 { --zone: var(--z3); }
+.zone-4 { --zone: var(--z4); }
+.zone-5 { --zone: var(--z5); }
+.zone-6 { --zone: var(--z6); }
+.zone-7 { --zone: var(--z7); }
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The ride screen: the map fills the window, panels float on it, 16 px in. */
+.stage {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+}
+
+.stage .map {
+  position: absolute;
+  inset: 0;
+}
+
+/* Nearly opaque, so text reads over the map. */
+.panel {
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 12px;
+  margin: 0;
+  box-shadow: var(--shadow);
+}
+
+.stage p {
+  margin: 0;
+}
+
+.stage button {
+  height: 44px;
+}
+
+/* Above the map's own controls. */
+.left,
+.centre,
+.right,
+.bottom {
+  position: absolute;
+  z-index: 3;
+}
+
+.left {
+  top: 16px;
+  left: 16px;
+  /* Never under the bottom panel: the lowest windows scroll the column instead. */
+  max-height: calc(100% - var(--bottom) - 60px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* Stops short of the turn card. */
+.title-chip {
+  box-sizing: border-box;
+  min-width: 192px;
+  max-width: calc(50vw - 204px);
+}
+
+.title-chip h1 {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+  text-transform: uppercase;
+  /* A long name must not push the numbers down into the bottom panel. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.title-chip p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.title-chip strong {
+  color: var(--text);
+}
+
+.metrics {
+  box-sizing: border-box;
+  width: 192px;
+}
+
+.metrics > div {
+  display: grid;
+  /* minmax: a long figure shrinks its column instead of pushing out of the card. */
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 8px 0;
+}
+
+.metrics > div + div {
+  border-top: 1px solid var(--line);
+}
+
+.metrics dt,
+.metrics .power,
+.metrics .power ~ dd {
+  grid-column: 1 / -1;
+}
+
+.metrics dt .icon {
+  color: var(--accent);
+}
+
+.metrics dt .icon-bolt {
+  color: var(--turn);
+}
+
+.metrics dt .icon-heart {
+  color: var(--hr);
+}
+
+.metrics dd {
+  white-space: nowrap;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 32px;
+}
+
+.metrics dd small {
+  font-weight: 400;
+}
+
+.metrics .power {
+  color: var(--power);
+  font-size: 56px;
+  line-height: 60px;
+}
+
+.metrics .power small {
+  color: var(--power);
+  font-size: 28px;
+}
+
+.metrics .muted,
+.metrics .zone-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.metrics .zone-name {
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.zones {
+  display: flex;
+  gap: 2px;
+  padding-top: 4px;
+}
+
+.zones i {
+  flex: 1;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--zone, var(--zone-off));
+}
+
+.heart {
+  text-align: center;
+}
+
+.metrics .heart .icon {
+  display: block;
+  margin: auto;
+  color: var(--hr);
+  fill: currentColor;
+}
+
+.metrics .heart small {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.spark {
+  display: block;
+  width: 64px;
+  height: 24px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.spark path {
+  vector-effect: non-scaling-stroke;
+}
+
+.spark .dot {
+  stroke: var(--hr);
+  stroke-width: 8;
+}
+
+.centre {
+  top: 16px;
+  left: 50%;
+  width: 360px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
+
+.banner {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.turn {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: center;
+  text-align: left;
+}
+
+.turn svg {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  fill: none;
+  stroke: var(--turn);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.turn .in {
+  color: var(--accent);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.turn .headline {
+  color: var(--turn);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 32px;
+  text-transform: uppercase;
+}
+
+/* The running workout step, under the metrics and as wide. */
+.work {
+  box-sizing: border-box;
+  width: 192px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+.work .muted,
+.work .next {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.work .next {
+  min-height: 16px;
+  color: var(--muted);
+}
+
+.work .next.eased {
+  color: var(--turn);
+  font-weight: 600;
+}
+
+.work .figures {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.work .target {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 40px;
+  white-space: nowrap;
+}
+
+.work .time {
+  color: var(--muted);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.work .progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--raised);
+  overflow: hidden;
+}
+
+.work .progress i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 1s linear;
+}
+
+.work .row {
+  flex-wrap: nowrap;
+  text-align: center;
+}
+
+.stage .work button {
+  height: 32px;
+  min-width: 32px;
+  padding: 0 8px;
+}
+
+/* ERG outside a workout: a small toggle beside "Power", and "+" over "-" beside the figure. */
+.metrics dt {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stage .metrics .erg {
+  height: 20px;
+  margin-left: auto;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--muted);
+  background: transparent;
+}
+
+.stage .metrics .erg[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--selected);
+  border-color: transparent;
+}
+
+.metrics .power.held {
+  grid-column: 1;
+}
+
+.metrics .power.held ~ .hold {
+  grid-column: 2;
+}
+
+/* Four digits, as in a sprint, still fit beside the ERG buttons. */
+.metrics .power.long {
+  font-size: 44px;
+}
+
+.metrics .power.long.held {
+  font-size: 36px;
+}
+
+.metrics .hold {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stage .metrics .hold button {
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+}
+
+/* Hides after 8 s; a click hides it at once. */
+.stage .done {
+  height: auto;
+  padding: 8px 12px;
+  border-radius: 12px;
+  text-align: center;
+}
+
+/* The trainer chips, and a free ride's junction card below them. */
+.right {
+  top: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.chips {
+  display: flex;
+  gap: 16px;
+  font-size: 20px;
+  color: var(--muted);
+}
+
+.chips .on {
+  color: var(--text);
+}
+
+.chips .on .icon-check {
+  color: var(--power);
+}
+
+.rider {
+  filter: drop-shadow(0 0 8px var(--accent));
+}
+
+.rider path {
+  fill: var(--accent);
+  stroke: #fff;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+/* Above the map's attribution line, which must stay visible. */
+.bottom {
+  left: 16px;
+  right: 16px;
+  bottom: 36px;
+  display: flex;
+  gap: 16px;
+}
+
+.profile {
+  flex: 1;
+  min-width: 0;
+  align-self: center;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+.stage .elevation,
+.stage .blocks {
+  height: 72px;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  border-left: 1px solid var(--line);
+  padding-left: 16px;
+}
+
+.side dl {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.side dd {
+  font-size: 20px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.controls {
+  display: flex;
+  gap: 8px;
+}
+
+.controls button {
+  flex: 1;
+  min-width: 112px;
+  font-size: 16px;
+}
+
+.controls .row {
+  flex: 1;
+  flex-wrap: nowrap;
+}
+
+.map-problem {
+  position: absolute;
+  z-index: 3;
+  left: 16px;
+  bottom: 4px;
+  padding: 0 12px;
+}
+
+.toast {
+  position: fixed;
+  z-index: 10;
+  left: 50%;
+  top: 180px;
+  transform: translateX(-50%);
+  background: var(--card);
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  padding: 8px 16px;
+}
+
+/* View, zoom and scale, bottom right above the bottom panel: the top right is the junction card's. */
+.stage .maplibregl-ctrl-top-right {
+  top: auto;
+  right: 16px;
+  bottom: calc(var(--bottom) + 52px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.stage .maplibregl-ctrl-top-right .maplibregl-ctrl {
+  margin: 0;
+}
+
+.stage .maplibregl-ctrl-group {
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+.stage .maplibregl-ctrl-group button {
+  width: 32px;
+  height: 32px;
+  border-radius: 0;
+}
+
+/* Course and imagery: text rows the width of the group. Pressed is the accent. */
+.stage .map-tools button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 0 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+}
+
+.stage .map-tools button[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+.stage .map-tools .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.tools-home {
+  display: none;
+}
+
+.stage .maplibregl-ctrl-group button + button {
+  border-top: 1px solid var(--line);
+}
+
+.stage .maplibregl-ctrl-group button:hover:not(:disabled) {
+  background: var(--raised);
+}
+
+.stage .maplibregl-ctrl-group button:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The built-in icons are dark. */
+.stage .maplibregl-ctrl-icon {
+  filter: invert(1);
+}
+
+.stage .maplibregl-ctrl-scale {
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  border-color: var(--text);
+  color: var(--text);
+  text-align: center;
+}
+
+.stage .maplibregl-ctrl-attrib {
+  background: var(--card);
+}
+
+.stage .maplibregl-ctrl-attrib,
+.stage .maplibregl-ctrl-attrib a {
+  color: var(--muted);
+}
+
+/* A low window, or a workout card below: one line for each metric, the average beside the power. */
+.metrics.compact > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 4px 0;
+}
+
+.metrics.compact > div:first-child {
+  display: grid;
+}
+
+.metrics.compact dt {
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+/* :where keeps this below the 12 px label rules above. */
+.metrics.compact dd:where(:not(.muted, .zone-name, .heart)) {
+  font-size: 22px;
+  line-height: 26px;
+}
+
+.metrics.compact .power {
+  grid-column: 1;
+  font-size: 40px;
+  line-height: 44px;
+}
+
+.metrics.compact .power small {
+  font-size: 22px;
+}
+
+.metrics.compact .power.long {
+  font-size: 32px;
+}
+
+/* No room beside four digits: the average goes under them. */
+.metrics.compact .power.long + .muted {
+  grid-column: 1 / -1;
+}
+
+.metrics.compact .power + .muted {
+  grid-column: 2;
+  align-self: end;
+}
+
+.metrics.compact .power ~ .zones,
+.metrics.compact .power ~ .zone-name {
+  grid-column: 1 / -1;
+}
+
+.metrics.compact .heart {
+  width: 100%;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: right;
+}
+
+.metrics.compact .heart .icon,
+.metrics.compact .spark {
+  display: none;
+}
+
+.start-map {
+  height: min(60vh, 520px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.start-map.small {
+  height: min(40vh, 360px);
+}
+
+/* The Maps tab's map: the cut is a square, so the view is too. */
+.start-map.square {
+  height: auto;
+  aspect-ratio: 1;
+  width: min(100%, 420px);
+}
+
+/* On the Maps tab while no region exists, so it is noticed on first run. */
+.dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+}
+
+/* The junction card: one fixed grid, so a direction always sits in the same column.
+   Rows are 56 px (a 44 px button and 6 above and below), the gap between columns 8. */
+.junctions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  box-sizing: border-box;
+  max-width: calc(100vw - 32px);
+  padding: 16px;
+}
+
+/* The street of the way chosen on the cursor row, one line. */
+.junctions .where {
+  /* Never widens the card: it takes the width the rows give it. */
+  width: 0;
+  min-width: 100%;
+  overflow: hidden;
+  margin-bottom: 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.junctions .muted {
+  max-width: 352px;
+  font-size: 12px;
+}
+
+/* Folded rows: quiet text on the card, the width of a row. */
+.junctions .earlier {
+  height: 32px;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+  padding: 0;
+  text-align: left;
+}
+
+.junction {
+  display: grid;
+  grid-template-columns: 48px repeat(6, minmax(32px, 44px));
+  column-gap: 8px;
+  align-items: center;
+  height: 56px;
+  box-sizing: border-box;
+  /* Pulled out by its padding, so the buttons line up with the card's own. */
+  margin: 0 -8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Highlight the keyboard cursor separately from the rider's queued direction. */
+.junction.cursor {
+  background: var(--selected);
+}
+
+.junction.cursor .dist {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.junction .dist {
+  color: var(--muted);
+  text-align: right;
+}
+
+/* A column's ways side by side, never stacked: two share the 44 px. */
+.junction .cell {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.junction .cell button {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.junction .cell button svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Two or more in a column: the arrow shrinks to the half width. */
+.junction .cell button:not(:only-child) svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* The default direction is neutral. Reserve the bright fill for an explicit choice. */
+.junction .cell button {
+  color: var(--muted);
+  background: transparent;
+  border-color: var(--line);
+}
+
+.junction .cell button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--raised);
+  border-color: var(--raised);
+}
+
+.junction .cell button.queued {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .junction,
+  .junction .cell button {
+    transition: none;
+  }
+
+  .junction .cell button:active {
+    transform: none;
+  }
+}
+
+/* The workout picker: a filter over a list, one row marked for Enter. */
+dialog.workouts {
+  width: 480px;
+}
+
+dialog.workouts input {
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+dialog.workouts ul {
+  max-height: 50vh;
+  overflow-y: auto;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+dialog.workouts li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  padding: 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+dialog.workouts li[aria-selected="true"] {
+  color: var(--accent);
+  background: var(--selected);
+}
+
+dialog.workouts li.muted {
+  cursor: default;
+}
+
+dialog.workouts .blocks {
+  grid-column: 1 / -1;
+  height: 24px;
+}
+
+.home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(325px, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.home-grid.wide {
+  grid-template-columns: minmax(0, 1fr) 230px;
+}
+
+.home-grid > section {
+  margin-bottom: 0;
+}
+
+/* Training plan: the next workout card and the month grid. */
+.next-workout {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.next-workout .kicker,
+.trainer-card .kicker {
+  margin: 0;
+}
+
+.trainer-card .kicker {
+  margin-bottom: 12px;
+}
+
+.next-workout .title {
+  margin-bottom: 0;
+}
+
+.next-workout h2 {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+.duration {
+  font-family: var(--display);
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--green);
+  white-space: nowrap;
+}
+
+.next-workout .blocks {
+  height: 96px;
+}
+
+.next-workout .row {
+  gap: 12px;
+}
+
+.note {
+  white-space: pre-line;
+  margin: 0;
+}
+
+/* Trainer & hardware: what the app knows of them, beside the next workout. */
+.trainer-card .art {
+  display: grid;
+  place-items: center;
+  height: 96px;
+  margin-bottom: 12px;
+  background: var(--raised);
+  border-radius: 12px;
+}
+
+.trainer-card dl {
+  display: grid;
+  gap: 8px;
+}
+
+.trainer-card dd {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.trainer-card p {
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+
+.free-card {
+  background: linear-gradient(90deg, #0b151ade, transparent 90%),
+    url("./assets/alternatives/dusk-rider.webp") 70% bottom / cover;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  justify-content: center;
+}
+
+.free-card h2 {
+  font-size: clamp(32px, 3.8vw, 48px);
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+
+.free-card p {
+  margin: 10px 0 22px;
+  max-width: 220px;
+  text-wrap: balance;
+  color: #fafcff;
+}
+
+.free-card button {
+  height: 40px;
+  padding-inline: 16px;
+}
+
+.free-card .glyph { margin-left: 8px }
+
+.featured { padding: 12px 18px }
+.featured .title { margin-bottom: 4px }
+.featured button {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.featured .link {
+  font-size: 13px;
+  color: var(--accent);
+}
+
+.workout-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28% 18px;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  gap: 14px;
+  height: 56px;
+  border-radius: 0;
+}
+
+.workout-row + .workout-row {
+  border-top: 1px solid var(--line);
+}
+
+.workout-row strong, .workout-row small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.workout-row small, .workout-row .glyph { color: var(--muted) }
+.workout-row .glyph { grid-column: 3 }
+.workout-row .blocks { height: 30px }
+.workout-row:hover strong, .workout-row:hover .glyph { color: var(--accent) }
+
+#route-library {
+  scroll-margin: 16px;
+}
+
+#route-library h2 span {
+  font-size: 14px;
+  margin-left: 4px;
+}
+
+#route-library input[type="search"] { width: 150px }
+
+.trainer-mode {
+  background: var(--raised);
+  padding: 10px 12px;
+  border-radius: 8px;
+  margin-bottom: 12px;
+}
+
+.empty-routes {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 24px 12px;
+}
+
+.empty-routes p { margin: 6px 0 0 }
+.empty-routes .glyph { color: var(--accent); flex: none }
+.rows td { padding-block: 12px }
+.rows td:first-child { font-weight: 600; overflow-wrap: anywhere }
+.rows tr:hover td { background: #1b272c }
+.rows .thumb { width: 25% }
+.rows .actions { white-space: nowrap }
+.free-rides .thumb { width: 15% }
+.free-rides .actions { white-space: normal; min-width: 115px }
+.free-rides .actions button { margin-block: 2px }
+.naming input { max-width: 100% }
+
+table.month td {
+  border: 1px solid var(--line);
+}
+
+table.month td.today {
+  background: var(--selected);
+}
+
+#calendar-detail {
+  margin-top: 18px;
+  padding: 12px;
+}
+
+table.month {
+  table-layout: fixed;
+}
+
+table.month th,
+table.month td {
+  padding: 4px;
+  overflow: hidden;
+}
+
+/* Date plus three 24px lines; a fuller day shows "+N more". */
+table.month td {
+  vertical-align: top;
+  height: 96px;
+  box-sizing: border-box;
+}
+
+table.month .date {
+  display: block;
+  height: 16px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+table.month td.other {
+  opacity: 0.5;
+}
+
+table.month td.today .date {
+  width: fit-content;
+  padding-inline: 5px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+table.month .entry,
+table.month .ride,
+table.month .more {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 20px;
+  margin-top: 4px;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+}
+
+table.month .ride {
+  display: block;
+}
+
+table.month .entry:hover,
+table.month .more:hover {
+  background: var(--raised);
+}
+
+table.month .entry[aria-current="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--card));
+  font-weight: 700;
+}
+
+table.month .entry .text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+table.month .entry.done .text,
+table.month .entry.skipped .text,
+table.month .entry.missed .text {
+  color: var(--muted);
+}
+
+/* The status dot: planned filled in the accent, done filled quiet, skipped and missed open. */
+.mark {
+  flex: none;
+  display: inline-block;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+}
+
+.mark.planned {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.mark.done {
+  background: var(--muted);
+}
+
+.mark.missed {
+  border-color: var(--danger);
+}
+
+.legend .mark {
+  margin-right: 8px;
+}
+
+.skipped-events summary {
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.skipped-events ul {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Routes: how often a route was ridden, under its name; the free rides fold away. */
+.ridden {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.free-rides {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-top: 12px;
+}
+
+.free-rides summary {
+  cursor: pointer;
+  margin-bottom: 16px;
+}
+
+.free-rides summary h2 {
+  display: inline;
+}
+
+.naming {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.naming input {
+  width: 150px;
+}
+
+input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.title h2, .next-workout button, .ride-summary h1 {
+  overflow-wrap: anywhere;
+}
+
+.next-workout button {
+  min-height: 36px;
+  height: auto;
+  padding-block: 6px;
+}
+
+.trainer-card .art {
+  color: var(--accent);
+}
+
+.ride-summary {
+  margin-top: 24px;
+  padding: clamp(24px, 4vw, 48px);
+}
+
+.ride-summary .summary {
+  padding: 24px 0;
+  border-block: 1px solid var(--line);
+}
+
+.title-chip strong {
+  color: var(--accent);
+}
+
+.title-chip h1 {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.title-chip p {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.metrics dd, .side dd, .work .figures {
+  font-weight: 680;
+  letter-spacing: -0.02em;
+}
+
+.stop-ride .glyph {
+  color: var(--danger);
+}
+
+.stage .stop-ride:hover:not(:disabled) {
+  border-color: var(--danger);
+}
+
+/* Keep step targets visible above the fold in a short trainer window. */
+.centre .title-chip {
+  max-width: 100%;
+}
+
+.centre .title-chip p {
+  justify-content: center;
+}
+
+.short-workout .metrics.compact > div {
+  padding: 2px 0;
+}
+
+.short-workout .work {
+  gap: 5px;
+  padding: 8px;
+}
+
+.short-workout .work .target {
+  font-size: 26px;
+  line-height: 32px;
+}
+
+@media (max-height: 660px) {
+  .short-workout .metrics.compact > div { padding: 0; gap: 0 }
+  .short-workout .metrics.compact dd.heart { display: none }
+  .short-workout .metrics.compact { padding-block: 4px }
+  .short-workout .work { gap: 4px }
+  .short-workout .metrics.compact .zone-name { line-height: 16px }
+  .short-workout .metrics.compact .zones { margin-bottom: 4px }
+  .short-workout .work .next { line-height: 14px }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workout-row .glyph { transition: transform 160ms ease-out }
+  .workout-row:hover .glyph { transform: translateX(3px) }
+}

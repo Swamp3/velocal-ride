@@ -1,0 +1,17 @@
+[package]
+name = "trainer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "../../LICENSE"
+
+[dependencies]
+anyhow = "1.0.105"
+btleplug = "0.13"
+futures = "0.3.34"
+ride-core = { path = "../core" }
+tokio = { version = "1.54.1", features = ["macros", "rt", "signal", "sync", "time"] }
+uuid = "1.29.3"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["test-util"] }

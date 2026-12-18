@@ -1,0 +1,46 @@
+name: Prepare macOS candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install build tools
+        run: |
+          npm install --global pnpm@12.28.0
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt,clippy
+          rustup default 1.93.0
+      - name: Check and bundle the selected commit
+        run: |
+          cargo fetch --locked
+          make candidate
+          git diff --exit-code -- Cargo.lock app/pnpm-lock.yaml
+      - name: Test the exact source archive before retaining the candidate
+        run: |
+          bash scripts/check-source.sh target/candidate/*/*-source.tar.gz target/candidate/*/*.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: license-review-${{ github.sha }}
+          path: target/source-review/dependencies-*.csv
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-test-${{ github.sha }}
+          path: target/candidate/*
+          if-no-files-found: error
+          retention-days: 7

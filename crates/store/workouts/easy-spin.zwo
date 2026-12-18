@@ -1,0 +1,10 @@
+<workout_file>
+    <name>Easy spin</name>
+    <description>30 minutes of recovery at 55 % of FTP.</description>
+    <sportType>bike</sportType>
+    <workout>
+        <Warmup Duration="300" PowerLow="0.40" PowerHigh="0.55"/>
+        <SteadyState Duration="1200" Power="0.55"/>
+        <Cooldown Duration="300" PowerLow="0.55" PowerHigh="0.40"/>
+    </workout>
+</workout_file>

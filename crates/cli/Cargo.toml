@@ -1,0 +1,13 @@
+[package]
+name = "velocal-trainer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "../../LICENSE"
+
+[dependencies]
+anyhow = "1.0.105"
+ride-core = { path = "../core" }
+store = { path = "../store" }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "signal", "sync"] }
+trainer = { path = "../trainer" }

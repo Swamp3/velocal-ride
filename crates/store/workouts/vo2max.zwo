@@ -1,0 +1,11 @@
+<workout_file>
+    <name>VO2 max 5 x 3 min</name>
+    <description>Five 3-minute intervals at 115 % of FTP, 3 minutes easy between.</description>
+    <sportType>bike</sportType>
+    <workout>
+        <Warmup Duration="600" PowerLow="0.45" PowerHigh="0.75"/>
+        <SteadyState Duration="180" Power="0.60"/>
+        <IntervalsT Repeat="5" OnDuration="180" OffDuration="180" OnPower="1.15" OffPower="0.50"/>
+        <Cooldown Duration="420" PowerLow="0.50" PowerHigh="0.40"/>
+    </workout>
+</workout_file>

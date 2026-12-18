@@ -1,0 +1,34 @@
+/target
+*.fit
+*.fit.tmp
+*.db
+*.db-wal
+*.db-shm
+# Raw trainer captures (legacy names remain ignored anywhere)
+/trainer-recordings/
+capture-*.log
+info.txt
+.DS_Store
+fake.lock
+node_modules
+/app/dist
+/app/src-tauri/gen
+
+# Local configuration, private recordings and signing material
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.key
+*.pem
+*.mobileprovision
+*.sqlite
+*.sqlite3
+*.gpx
+*.tcx
+*.ics
+!crates/core/testdata/google-training.ics
+*.osm.pbf
+!crates/store/testdata/grid*.osm.pbf
+!docs/flat-test.gpx

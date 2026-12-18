@@ -1,0 +1,301 @@
+{
+ "version": 0.6,
+ "generator": "hand-made test data, metres east and north of 47 N 8 E: see road.rs tests",
+ "osm3s": {
+  "copyright": "Hand-made test data in the shape of an Overpass API answer."
+ },
+ "elements": [
+  {
+   "type": "way",
+   "id": 100,
+   "nodes": [
+    1,
+    9
+   ],
+   "tags": {
+    "highway": "secondary",
+    "name": "Hauptstrasse"
+   }
+  },
+  {
+   "type": "way",
+   "id": 110,
+   "nodes": [
+    9,
+    2,
+    3
+   ],
+   "tags": {
+    "highway": "secondary",
+    "name": "Hauptstrasse"
+   }
+  },
+  {
+   "type": "way",
+   "id": 108,
+   "nodes": [
+    3,
+    4,
+    6,
+    7
+   ],
+   "tags": {
+    "highway": "secondary",
+    "name": "Hauptstrasse"
+   }
+  },
+  {
+   "type": "way",
+   "id": 109,
+   "nodes": [
+    7,
+    5,
+    8
+   ],
+   "tags": {
+    "highway": "secondary",
+    "name": "Hauptstrasse"
+   }
+  },
+  {
+   "type": "way",
+   "id": 101,
+   "nodes": [
+    10,
+    3,
+    11
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Querweg"
+   }
+  },
+  {
+   "type": "way",
+   "id": 102,
+   "nodes": [
+    2,
+    20
+   ],
+   "tags": {
+    "highway": "residential"
+   }
+  },
+  {
+   "type": "way",
+   "id": 103,
+   "nodes": [
+    4,
+    30
+   ],
+   "tags": {
+    "highway": "track",
+    "name": "Westweg"
+   }
+  },
+  {
+   "type": "way",
+   "id": 104,
+   "nodes": [
+    6,
+    31
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Ostweg"
+   }
+  },
+  {
+   "type": "way",
+   "id": 105,
+   "nodes": [
+    7,
+    32
+   ],
+   "tags": {
+    "highway": "cycleway",
+    "ref": "R5"
+   }
+  },
+  {
+   "type": "way",
+   "id": 106,
+   "nodes": [
+    3,
+    40
+   ],
+   "tags": {
+    "highway": "footway",
+    "name": "Fussweg"
+   }
+  },
+  {
+   "type": "way",
+   "id": 107,
+   "nodes": [
+    5,
+    41
+   ],
+   "tags": {
+    "highway": "track",
+    "bicycle": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 111,
+   "nodes": [
+    4,
+    50
+   ],
+   "tags": {
+    "highway": "service",
+    "service": "driveway"
+   }
+  },
+  {
+   "type": "way",
+   "id": 112,
+   "nodes": [
+    6,
+    51
+   ],
+   "tags": {
+    "highway": "residential",
+    "access": "private",
+    "name": "Privatweg"
+   }
+  },
+  {
+   "type": "way",
+   "id": 113,
+   "nodes": [
+    3,
+    52
+   ],
+   "tags": {
+    "highway": "service"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1,
+   "lat": 46.9955034,
+   "lon": 8.0
+  },
+  {
+   "type": "node",
+   "id": 9,
+   "lat": 46.9968524,
+   "lon": 8.0
+  },
+  {
+   "type": "node",
+   "id": 2,
+   "lat": 46.9982014,
+   "lon": 8.0
+  },
+  {
+   "type": "node",
+   "id": 3,
+   "lat": 47.0,
+   "lon": 8.0
+  },
+  {
+   "type": "node",
+   "id": 4,
+   "lat": 47.002698,
+   "lon": 8.0
+  },
+  {
+   "type": "node",
+   "id": 6,
+   "lat": 47.0028778,
+   "lon": 8.0
+  },
+  {
+   "type": "node",
+   "id": 7,
+   "lat": 47.0030577,
+   "lon": 8.0
+  },
+  {
+   "type": "node",
+   "id": 5,
+   "lat": 47.0053959,
+   "lon": 8.0
+  },
+  {
+   "type": "node",
+   "id": 8,
+   "lat": 47.0134898,
+   "lon": 8.0
+  },
+  {
+   "type": "node",
+   "id": 10,
+   "lat": 47.0,
+   "lon": 7.996044
+  },
+  {
+   "type": "node",
+   "id": 11,
+   "lat": 47.0000899,
+   "lon": 8.003956
+  },
+  {
+   "type": "node",
+   "id": 20,
+   "lat": 46.9982014,
+   "lon": 8.001978
+  },
+  {
+   "type": "node",
+   "id": 30,
+   "lat": 47.002698,
+   "lon": 7.9973627
+  },
+  {
+   "type": "node",
+   "id": 31,
+   "lat": 47.0028778,
+   "lon": 8.0026373
+  },
+  {
+   "type": "node",
+   "id": 32,
+   "lat": 47.0034174,
+   "lon": 7.9973627
+  },
+  {
+   "type": "node",
+   "id": 40,
+   "lat": 46.9991007,
+   "lon": 7.9986813
+  },
+  {
+   "type": "node",
+   "id": 41,
+   "lat": 47.0053959,
+   "lon": 8.0013187
+  },
+  {
+   "type": "node",
+   "id": 50,
+   "lat": 47.002698,
+   "lon": 8.000395
+  },
+  {
+   "type": "node",
+   "id": 51,
+   "lat": 47.0028778,
+   "lon": 7.999
+  },
+  {
+   "type": "node",
+   "id": 52,
+   "lat": 47.0009,
+   "lon": 8.0009
+  }
+ ]
+}

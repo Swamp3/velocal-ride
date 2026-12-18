@@ -1,0 +1,297 @@
+{
+ "version": 0.6,
+ "generator": "hand-made test data, metres east and north of 47 N 8 E: the roundabout of overpass-roundabout.json with the ring drawn as 12 ways of one segment each, as OpenStreetMap often splits it at the exits and where tags change (see road.rs tests)",
+ "osm3s": {
+  "copyright": "Hand-made test data in the shape of an Overpass API answer."
+ },
+ "elements": [
+  {
+   "type": "node",
+   "id": 1,
+   "lat": 47.0,
+   "lon": 8.0001978
+  },
+  {
+   "type": "node",
+   "id": 2,
+   "lat": 47.0000674,
+   "lon": 8.0001713
+  },
+  {
+   "type": "node",
+   "id": 3,
+   "lat": 47.0001168,
+   "lon": 8.0000989
+  },
+  {
+   "type": "node",
+   "id": 4,
+   "lat": 47.0001349,
+   "lon": 8.0
+  },
+  {
+   "type": "node",
+   "id": 5,
+   "lat": 47.0001168,
+   "lon": 7.9999011
+  },
+  {
+   "type": "node",
+   "id": 6,
+   "lat": 47.0000674,
+   "lon": 7.9998287
+  },
+  {
+   "type": "node",
+   "id": 7,
+   "lat": 47.0,
+   "lon": 7.9998022
+  },
+  {
+   "type": "node",
+   "id": 8,
+   "lat": 46.9999326,
+   "lon": 7.9998287
+  },
+  {
+   "type": "node",
+   "id": 9,
+   "lat": 46.9998832,
+   "lon": 7.9999011
+  },
+  {
+   "type": "node",
+   "id": 10,
+   "lat": 46.9998651,
+   "lon": 8.0
+  },
+  {
+   "type": "node",
+   "id": 11,
+   "lat": 46.9998832,
+   "lon": 8.0000989
+  },
+  {
+   "type": "node",
+   "id": 12,
+   "lat": 46.9999326,
+   "lon": 8.0001713
+  },
+  {
+   "type": "node",
+   "id": 101,
+   "lat": 47.0,
+   "lon": 8.0079119
+  },
+  {
+   "type": "node",
+   "id": 102,
+   "lat": 47.0053959,
+   "lon": 8.0
+  },
+  {
+   "type": "node",
+   "id": 103,
+   "lat": 47.0,
+   "lon": 7.9920881
+  },
+  {
+   "type": "node",
+   "id": 104,
+   "lat": 46.9946041,
+   "lon": 8.0
+  },
+  {
+   "type": "way",
+   "id": 201,
+   "nodes": [
+    1,
+    2
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Ring"
+   }
+  },
+  {
+   "type": "way",
+   "id": 202,
+   "nodes": [
+    2,
+    3
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Ring"
+   }
+  },
+  {
+   "type": "way",
+   "id": 203,
+   "nodes": [
+    3,
+    4
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Ring"
+   }
+  },
+  {
+   "type": "way",
+   "id": 204,
+   "nodes": [
+    4,
+    5
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Ring"
+   }
+  },
+  {
+   "type": "way",
+   "id": 205,
+   "nodes": [
+    5,
+    6
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Ring"
+   }
+  },
+  {
+   "type": "way",
+   "id": 206,
+   "nodes": [
+    6,
+    7
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Ring"
+   }
+  },
+  {
+   "type": "way",
+   "id": 207,
+   "nodes": [
+    7,
+    8
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Ring"
+   }
+  },
+  {
+   "type": "way",
+   "id": 208,
+   "nodes": [
+    8,
+    9
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Ring"
+   }
+  },
+  {
+   "type": "way",
+   "id": 209,
+   "nodes": [
+    9,
+    10
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Ring"
+   }
+  },
+  {
+   "type": "way",
+   "id": 210,
+   "nodes": [
+    10,
+    11
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Ring"
+   }
+  },
+  {
+   "type": "way",
+   "id": 211,
+   "nodes": [
+    11,
+    12
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Ring"
+   }
+  },
+  {
+   "type": "way",
+   "id": 212,
+   "nodes": [
+    12,
+    1
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Ring"
+   }
+  },
+  {
+   "type": "way",
+   "id": 101,
+   "nodes": [
+    1,
+    101
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "East"
+   }
+  },
+  {
+   "type": "way",
+   "id": 102,
+   "nodes": [
+    4,
+    102
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "North"
+   }
+  },
+  {
+   "type": "way",
+   "id": 103,
+   "nodes": [
+    7,
+    103
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "West"
+   }
+  },
+  {
+   "type": "way",
+   "id": 104,
+   "nodes": [
+    10,
+    104
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "South"
+   }
+  }
+ ]
+}

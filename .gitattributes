@@ -1,0 +1,11 @@
+# Omit local agent configuration and unused design studies from Git archives.
+.claude export-ignore
+.codex export-ignore
+CLAUDE.md export-ignore
+AGENTS.md export-ignore
+app/src/assets/brand export-ignore
+app/src/assets/*.jpeg export-ignore
+app/src/assets/background.webp export-ignore
+app/src/assets/alternatives/doodle.webp export-ignore
+app/src/assets/alternatives/dusk.webp export-ignore
+app/src/assets/alternatives/snow*.webp export-ignore

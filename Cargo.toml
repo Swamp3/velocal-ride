@@ -1,0 +1,5 @@
+[workspace]
+members = ["crates/core", "crates/trainer", "crates/store", "crates/cli", "app/src-tauri"]
+# `cargo build` leaves the app out, so `make release` never waits on the frontend.
+default-members = ["crates/core", "crates/trainer", "crates/store", "crates/cli"]
+resolver = "3"

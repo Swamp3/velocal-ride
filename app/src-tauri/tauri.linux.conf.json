@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "targets": ["deb", "appimage"],
+    "linux": { "deb": { "depends": ["zenity", "xdg-utils", "libwebkit2gtk-4.1-0", "libgtk-3-0", "libdbus-1-3"] } }
+  }
+}

@@ -1,0 +1,61 @@
+# Changelog
+
+Each published version, including prereleases and hotfixes, gets a dated entry.
+Use the categories Added, Changed, Deprecated, Removed, Fixed, Security and
+Known issues where relevant. No version has been released yet.
+
+## [Unreleased]
+
+**Preparing 0.1.0-alpha.1** · private candidate, no release date yet.
+
+### Added
+
+- Persistent import progress through road replacement, including road counts and cleanup.
+- Installed road boundaries and area names during ride setup and on the ride map.
+- Searchable workout, map, saved place and ride comparison pickers. Route and workout
+  previews load as they enter view.
+
+- Desktop source builds with `make app` on macOS, Windows and Linux.
+  Use `make build-app` to compile without launching.
+
+- Automatic local bike reports in ride results and History, with timed gear
+  comparisons, pauses, circuit laps, connection events and trainer release status.
+
+- Weekly CycloneDX inventory comparison and local `make weekly-inventory` report.
+- Reopen the last macOS build with `make run` or `make run-demo` and follow the KICKR flat-road checklist.
+- Local diagnostics with a 200-event limit, readable UTC timestamps, copy and clear actions.
+- Matching macOS application and source archives, build metadata and SHA-256 checksums.
+- CycloneDX dependency inventory with automated lockfile and dependency graph checks.
+
+- Desktop route rides, GPX import, repeating circuits, local road planning and free rides.
+- Structured workouts, calendar imports, ride history, detailed reports and FIT export.
+- Bluetooth FTMS compatibility checks, heart rate sensors and configurable KICKR BIKE buttons.
+- Page and settings search, keyboard shortcuts and a simulated trainer for testing.
+
+### Changed
+
+- Replaced accent stripes and selection outlines with tinted surfaces and contextual cues.
+
+- Unified the sidebar, favicon and desktop app icons around the V Rider mark.
+
+- Reconnect to the same Bluetooth peripheral during a ride.
+- Use read-only rides when compatible grade control is unavailable.
+- Use the platform's data and downloads directories while retaining existing macOS ride data.
+- New profiles have no default contact. Standard builds only accept local coordinates for home.
+
+### Fixed
+
+- Improved macOS app switcher contrast with a lime rider on deep teal.
+
+- Restore the configured wind and rolling resistance after a flat start, resume or reconnect.
+- Keep the ride report and selected chart stable across trainer polls.
+
+### Security
+
+- Remap the local home directory in macOS candidate builds and check the executable before archiving.
+
+### Known issues
+
+- Physical resistance and release checks on the KICKR BIKE SHIFT are pending for this build.
+- Windows and Linux remain experimental. Mobile platforms are outside the desktop release.
+- The app stores the optional calendar address and satellite key in the local database.
