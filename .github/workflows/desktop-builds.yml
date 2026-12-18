@@ -88,6 +88,8 @@ jobs:
           else
             version="$(python scripts/check-release.py --print-version)"
           fi
+          # Native Windows Python may emit CRLF even when called from Bash.
+          version="${version%$'\r'}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Build the native desktop app
         env:
@@ -137,6 +139,8 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
+          # The clean source rehearsal runs both cargo fmt and cargo clippy.
+          rustup component add --toolchain 1.93.0 rustfmt clippy
           prefix="Velocal-Ride-$VERSION-${GITHUB_SHA:0:12}"
           path="target/candidate/$prefix"
           bash scripts/check-source.sh "$path/$prefix-source.tar.gz" "$path/$prefix.cdx.json"

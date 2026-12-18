@@ -3,6 +3,9 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import io
+import runpy
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -13,6 +16,21 @@ stage_release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stage_release)
 TAG = "v0.1.0-alpha.1"
 REV = "1" * 40
+
+
+class ReleaseMetadataTest(unittest.TestCase):
+    def test_validation_is_independent_of_windows_default_encoding(self):
+        script = Path(__file__).with_name("check-release.py")
+        read_text = Path.read_text
+
+        def windows_default(path, encoding=None, *args, **kwargs):
+            return read_text(path, encoding or "cp1252", *args, **kwargs)
+
+        with patch.object(Path, "read_text", windows_default):
+            with patch.object(sys, "argv", [str(script), "--release", "--tag", TAG, "--print-version"]):
+                with patch("sys.stdout", new_callable=io.StringIO) as stdout:
+                    runpy.run_path(str(script), run_name="__main__")
+        self.assertEqual(stdout.getvalue().strip(), TAG[1:])
 
 
 class ReleaseTest(unittest.TestCase):
