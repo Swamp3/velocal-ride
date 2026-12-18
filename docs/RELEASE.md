@@ -90,6 +90,19 @@ Local branches alone provide no GitHub protection.
 Run untrusted contributions without signing or publishing credentials. Restrict
 signing to a reviewed revision and a maintainer-approved release job.
 
+### Hosted builds
+
+**Desktop builds** compiles the desktop app on GitHub's standard runners:
+Apple Silicon macOS, Intel macOS, Windows x64 and Linux x64. These are build
+checks, not a declaration of hardware support and not public downloads.
+The separate **Desktop checks** job remains the required regression check.
+
+[Standard GitHub-hosted runners are free for public repositories](https://docs.github.com/en/actions/concepts/billing-and-usage).
+No credits application is needed for this workflow. Do not opt into larger
+runners or extra artifact storage without the maintainer's approval.
+This repository is source-available under Apache 2.0 with Commons Clause,
+not licensed under an OSI-approved open-source license.
+
 The manual `package.yml` workflow on `dev` or `main` prepares an unsigned
 macOS test archive, source archive, SBOM, build record and checksums. It creates no tag or GitHub Release.
 Before uploading artifacts it extracts the candidate source into a temporary directory,

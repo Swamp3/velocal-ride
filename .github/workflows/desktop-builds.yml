@@ -1,0 +1,107 @@
+name: Desktop builds
+on:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-builds-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            runner: macos-15
+            arch: ARM64
+          - platform: macos-intel
+            runner: macos-15-intel
+            arch: X64
+          - platform: windows-x64
+            runner: windows-2025
+            arch: X64
+          - platform: linux-x64
+            runner: ubuntu-24.04
+            arch: X64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check that the source contains no private recordings
+        run: python scripts/check-recordings.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Linux build prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libdbus-1-dev libwebkit2gtk-4.1-dev \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Install the pinned build tools and dependencies
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+          RUNNER_CPU_ARCH: ${{ runner.arch }}
+        run: |
+          test "$RUNNER_CPU_ARCH" = "$EXPECTED_ARCH"
+          npm install --global pnpm@12.28.0
+          rustup toolchain install 1.93.0 --profile minimal
+          rustup default 1.93.0
+          cargo fetch --locked
+          pnpm --dir app install --frozen-lockfile
+      - name: Build the native desktop app
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          case "$PLATFORM" in
+            macos-arm64|macos-intel)
+              pnpm --dir app tauri build --ci --bundles app -- --locked
+              binary='target/release/bundle/macos/Velocal Ride.app/Contents/MacOS/velocal-trainer-app'
+              test -x "$binary"
+              arch="$(lipo -archs "$binary")"
+              echo "Mach-O architecture: $arch"
+              if [[ "$PLATFORM" == macos-arm64 ]]; then
+                test "$arch" = arm64
+              else
+                test "$arch" = x86_64
+              fi
+              ;;
+            windows-*)
+              pnpm --dir app tauri build --ci --no-bundle -- --locked
+              python - <<'PYCODE'
+          from pathlib import Path
+
+          image = Path("target/release/velocal-trainer-app.exe").read_bytes()
+          pe_offset = int.from_bytes(image[0x3c:0x40], "little")
+          assert image[:2] == b"MZ" and image[pe_offset:pe_offset + 4] == b"PE\0\0"
+          machine = int.from_bytes(image[pe_offset + 4:pe_offset + 6], "little")
+          print(f"PE architecture: 0x{machine:04x}")
+          assert machine == 0x8664, "Expected a Windows AMD64 executable"
+          PYCODE
+              ;;
+            linux-*)
+              pnpm --dir app tauri build --ci --no-bundle -- --locked
+              test -x target/release/velocal-trainer-app
+              machine="$(readelf -h target/release/velocal-trainer-app | grep -F 'Advanced Micro Devices X86-64')"
+              echo "$machine"
+              ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code -- Cargo.lock app/pnpm-lock.yaml
