@@ -5,6 +5,7 @@ mod controller;
 mod diagnostics;
 mod fetch;
 mod maps;
+mod updates;
 // No review or keychain commands in the desktop alpha. Retain the schema tests.
 #[cfg(test)]
 #[allow(dead_code)]
@@ -740,6 +741,9 @@ fn main() -> Result<()> {
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
+            updates::installed_app,
+            updates::check_app_update,
+            updates::open_app_releases,
             diagnostics::read_diagnostics,
             diagnostics::clear_diagnostics,
             routes,

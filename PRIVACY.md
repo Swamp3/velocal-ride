@@ -39,6 +39,7 @@ commands are excluded from this build.
 | Elevation | Mapterhorn receives tile coordinates. Terrain tiles are cached locally. |
 | Home place | Standard builds parse coordinates locally. A private build with the private-geocoding feature sends a typed place name to Nominatim only on Find. |
 | Satellite | With a configured key and imagery enabled, Esri receives requests for the viewed area and the key. |
+| App updates | Profile → About checks the public Velocal Ride release list on GitHub when asked or once per app launch when idle if enabled in About (off by default). No rider data, settings or credentials are sent. There is no automatic download, installation or restart. |
 | Calendar | When configured, the app requests the saved feed at startup, after setup and on refresh. |
 
 Network providers see the requesting IP address. A contact supplied under

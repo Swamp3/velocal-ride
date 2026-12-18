@@ -1,5 +1,6 @@
 <script lang="ts">
   import { panels, type Panel } from "./navigation";
+  import About from "./About.svelte";
   import Diagnostics from "./Diagnostics.svelte";
   import SavedPlaces from "./SavedPlaces.svelte";
   import { onMount, tick } from "svelte";
@@ -11,12 +12,14 @@
     run,
     readCalendar,
     nameSearch,
+    busy,
     active = $bindable<Panel>("Rider & bike"),
   }: {
     run: (action: () => Promise<unknown>, label?: string) => void;
     /** Reads the calendar with the status line, after a new address is saved. */
     readCalendar: () => void;
     nameSearch: boolean;
+    busy: boolean;
     active?: Panel;
   } = $props();
   // The calendar's secret address is a password: typed here, sent to Rust, never shown again.
@@ -323,6 +326,7 @@
       <SavedPlaces {home} {found} />
     </div>
     {#if active === "Diagnostics"}<Diagnostics />{/if}
+    {#if active === "About"}<About {busy} />{/if}
     <div hidden={active !== "Privacy"} class="privacy">
       <h2>On this device</h2>
       <p>Your profile, saved places, rides and sensor readings stay in local storage. FIT exports can contain location and heart rate. Share them carefully.</p>
@@ -330,6 +334,7 @@
         <button onclick={() => (active = "Diagnostics")}>Review event log</button>
       </p>
       <h2>Online services</h2>
+      <p>Manual checks in About and optional automatic checks contact the public GitHub releases API. It does not send your profile, rides, or settings.</p>
       <p>OpenFreeMap and Mapterhorn see map areas. Geofabrik receives region requests and update checks. An optional contact can accompany requests.</p>
       <p>Satellite imagery uses Esri when configured. Calendar sync reads your private feed on startup and refresh. The satellite key and calendar address are stored in the local database without encryption.</p>
       <div class="row">

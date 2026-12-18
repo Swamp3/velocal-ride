@@ -10,6 +10,8 @@
   import History from "./lib/History.svelte";
   import Interrupted from "./lib/Interrupted.svelte";
   import Maps from "./lib/Maps.svelte";
+  import { appUpdates, checkForUpdate, loadUpdatePreference } from "./lib/app-updates.svelte";
+  import { shouldCheckAtLaunch } from "./lib/update-policy";
   import { mapsNotice } from "./lib/maps";
   import { readSummary } from "./lib/plan";
   import Preflight from "./lib/Preflight.svelte";
@@ -57,6 +59,15 @@
     !!working ||
       (ride !== null && (!!ride.download || (ride.phase !== "idle" && ride.phase !== "finished"))),
   );
+
+  // The opt-in is local and is read without contacting GitHub. Start at most one
+  // automatic check per launch, after the first confirmed idle status.
+  onMount(loadUpdatePreference);
+  $effect(() => {
+    if (shouldCheckAtLaunch(appUpdates.autoCheck, appUpdates.attempted, ride?.phase, busy)) {
+      void checkForUpdate(true);
+    }
+  });
 
   // Polled, so a reload picks up a running ride by itself.
   onMount(() => {
@@ -220,6 +231,11 @@
         {/each}
       </nav>
       <div class="utilities">
+        {#if !busy && ride?.phase === "idle" && appUpdates.latest && (page !== "Profile" || profilePanel !== "About")}
+          <button onclick={() => navigate("Profile", { panel: "About" })}>
+            New version available
+          </button>
+        {/if}
         {#if ride?.fake}<span class="badge">Fake trainer</span>{/if}
         <button disabled={busy} onclick={() => run(api.release, "Releasing resistance")}>Release resistance</button>
         <span class="quiet"><button disabled={quitting} onclick={() => (busy ? (asking = true) : quit())}><Glyph name="quit" size={16} /> Quit</button></span>
@@ -294,7 +310,7 @@
       {:else if page === "Controls"}
         <Controls openDevices={() => navigate("Devices")} />
       {:else}
-        <Profile nameSearch={ride?.name_search ?? false} bind:active={profilePanel} {run} {readCalendar} />
+        <Profile {busy} nameSearch={ride?.name_search ?? false} bind:active={profilePanel} {run} {readCalendar} />
       {/if}
     </div>
   {/if}

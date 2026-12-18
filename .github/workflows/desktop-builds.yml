@@ -3,12 +3,17 @@ on:
   push:
     branches: [dev, main]
   workflow_dispatch:
+    inputs:
+      draft_tag:
+        description: "Optional prerelease tag (v + exact app version); stage only, never publish"
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-builds-${{ github.ref }}
+  group: desktop-builds-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -17,6 +22,9 @@ jobs:
     name: Build ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    env:
+      TZ: UTC
+      VELOCAL_REVISION: ${{ github.sha }}
     defaults:
       run:
         shell: bash
@@ -37,15 +45,18 @@ jobs:
             runner: ubuntu-24.04
             arch: X64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - name: Check that the source contains no private recordings
         run: python scripts/check-recordings.py
-      - uses: actions/setup-node@v4
+      - name: Test release artifact validation without network
+        if: matrix.platform == 'macos-arm64'
+        run: python -B scripts/test_release_artifacts.py
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Install Linux build prerequisites
@@ -66,13 +77,29 @@ jobs:
           rustup default 1.93.0
           cargo fetch --locked
           pnpm --dir app install --frozen-lockfile
+      - id: version
+        name: Validate application version and requested tag
+        env:
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+        run: |
+          if [[ -n "$DRAFT_TAG" ]]; then
+            version="$(python scripts/check-release.py --tag "$DRAFT_TAG" --print-version)"
+            [[ "$version" = *-* ]]
+          else
+            version="$(python scripts/check-release.py --print-version)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Build the native desktop app
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
           case "$PLATFORM" in
             macos-arm64|macos-intel)
-              pnpm --dir app tauri build --ci --bundles app -- --locked
+              if [[ "$PLATFORM" == macos-arm64 ]]; then
+                CI=true make candidate
+              else
+                pnpm --dir app tauri build --ci --bundles app -- --locked
+              fi
               binary='target/release/bundle/macos/Velocal Ride.app/Contents/MacOS/velocal-trainer-app'
               test -x "$binary"
               arch="$(lipo -archs "$binary")"
@@ -105,3 +132,72 @@ jobs:
             *) exit 1 ;;
           esac
           git diff --exit-code -- Cargo.lock app/pnpm-lock.yaml
+      - name: Test the exact Apple Silicon source archive
+        if: matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && inputs.draft_tag != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          prefix="Velocal-Ride-$VERSION-${GITHUB_SHA:0:12}"
+          path="target/candidate/$prefix"
+          bash scripts/check-source.sh "$path/$prefix-source.tar.gz" "$path/$prefix.cdx.json"
+      - name: Upload the license review inventory
+        if: matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && inputs.draft_tag != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: license-review-${{ github.sha }}
+          path: target/source-review/dependencies-*.csv
+          if-no-files-found: error
+          retention-days: 7
+      - name: Collect and verify Apple Silicon candidate files
+        if: matrix.platform == 'macos-arm64'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          prefix="Velocal-Ride-$VERSION-${GITHUB_SHA:0:12}"
+          path="target/candidate/$prefix"
+          mkdir -p target/ci-artifact
+          for name in BUILD.txt SHA256SUMS "$prefix.cdx.json" "$prefix-source.tar.gz" "$prefix-macos-arm64-test.zip"; do
+            test -f "$path/$name"
+            cp "$path/$name" target/ci-artifact/
+          done
+          (cd target/ci-artifact && shasum -a 256 -c SHA256SUMS)
+      - name: Package other platforms as experimental CI artifacts
+        if: matrix.platform != 'macos-arm64'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python scripts/package-ci-build.py "$PLATFORM" "$VERSION" "$GITHUB_SHA"
+      - name: Upload this platform's validated files
+        uses: actions/upload-artifact@v6
+        with:
+          name: velocal-${{ matrix.platform }}-${{ github.sha }}
+          path: target/ci-artifact/*
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    if: github.repository == 'Swamp3/velocal-ride' && github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') && inputs.draft_tag != ''
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: velocal-draft-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v7
+        with:
+          name: velocal-macos-arm64-${{ github.sha }}
+          path: target/stage-alpha
+      - name: Verify the tag, revision and checksums; stage an unpublished prerelease
+        env:
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/stage-release.py target/stage-alpha "$DRAFT_TAG" "$GITHUB_SHA" --stage

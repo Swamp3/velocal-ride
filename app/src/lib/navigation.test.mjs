@@ -15,5 +15,6 @@ test("Find matches common tasks, including multiple terms in any order", () => {
   assert.equal(findPages("home")[0].panel, "Places");
   assert.equal(findPages("iCal")[0].panel, "Training calendar");
   assert.equal(findPages("debug logs")[0].panel, "Diagnostics");
+  assert.equal(findPages("version update")[0].panel, "About");
   assert.deepEqual(findPages("xyzzy"), []);
 });

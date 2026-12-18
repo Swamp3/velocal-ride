@@ -295,7 +295,12 @@ export interface Device {
   heart_rate: boolean;
 }
 
+export type InstalledApp = { version: string; revision: string | null };
+
 export const api = {
+  installedApp: () => invoke<InstalledApp>("installed_app"),
+  checkAppUpdate: () => invoke<string | null>("check_app_update"),
+  openAppReleases: () => invoke<void>("open_app_releases"),
   diagnostics: () => invoke<string>("read_diagnostics"),
   clearDiagnostics: () => invoke<void>("clear_diagnostics"),
   state: () => invoke<State>("get_state"),

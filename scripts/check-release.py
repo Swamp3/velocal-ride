@@ -9,8 +9,14 @@ import subprocess
 root = pathlib.Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("--release", action="store_true", help="require a dated changelog entry and license")
+parser.add_argument("--tag", help="require this exact v-prefixed application version")
+parser.add_argument("--print-version", action="store_true", help="emit only the validated application version")
 options = parser.parse_args()
 version = json.loads((root / "app/src-tauri/tauri.conf.json").read_text())["version"]
+if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", version):
+    raise SystemExit("Version must be numeric major.minor.patch with an optional prerelease suffix")
+if options.tag is not None and options.tag != "v" + version:
+    raise SystemExit(f"Tag must match the app version: expected v{version}")
 if json.loads((root / "app/package.json").read_text())["version"] != version:
     raise SystemExit("Frontend and Tauri versions must match")
 license_text = (root / "LICENSE").read_text()
@@ -43,4 +49,4 @@ if options.release:
         blockers.append(f"No current dated entry for {version}")
     if blockers:
         raise SystemExit("\n".join(blockers))
-print(f"Desktop metadata consistent ({version})")
+print(version if options.print_version else f"Desktop metadata consistent ({version})")

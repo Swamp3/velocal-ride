@@ -92,10 +92,19 @@ signing to a reviewed revision and a maintainer-approved release job.
 
 ### Hosted builds
 
-**Desktop builds** compiles the desktop app on GitHub's standard runners:
-Apple Silicon macOS, Intel macOS, Windows x64 and Linux x64. These are build
-checks, not a declaration of hardware support and not public downloads.
-The separate **Desktop checks** job remains the required regression check.
+**Desktop builds** runs on pushes to `dev` or `main` and on manual dispatch.
+Find four downloadable artifacts at the bottom of the run's **Summary** page
+(must be signed into GitHub). Names contain the platform and full source commit.
+Each artifact contains an explicit set of deliverables and a SHA-256 manifest.
+Artifacts are retained for seven days.
+
+- `macos-arm64`: Apple Silicon `.app` ZIP, matching Git source archive,
+  CycloneDX SBOM, build record and checksums. The ZIP is not Developer ID signed
+  or notarized and this is not yet a supported public installer.
+- `macos-intel`, `windows-x64`, `linux-x64`: experimental CI builds, not the
+  supported first-alpha downloads. The Windows and Linux ZIPs hold bare
+  executables and notices, not installers. A successful build does not verify
+  installation, Bluetooth or trainer behavior.
 
 [Standard GitHub-hosted runners are free for public repositories](https://docs.github.com/en/actions/concepts/billing-and-usage).
 No credits application is needed for this workflow. Do not opt into larger
@@ -103,24 +112,41 @@ runners or extra artifact storage without the maintainer's approval.
 This repository is source-available under Apache 2.0 with Commons Clause,
 not licensed under an OSI-approved open-source license.
 
-The manual `package.yml` workflow on `dev` or `main` prepares an unsigned
-macOS test archive, source archive, SBOM, build record and checksums. It creates no tag or GitHub Release.
-Before uploading artifacts it extracts the candidate source into a temporary directory,
-runs `make check`, and compares the regenerated CycloneDX document with the packaged one.
-Only the document serial number and creation timestamp are ignored. A separate
-`license-review` artifact lists dependency license declarations for manual review.
-This list does not replace third-party notices.
+### Assemble a GitHub prerelease draft from CI
 
-To repeat the check locally, pass a trusted candidate archive and its matching SBOM.
-The check executes the archive's build scripts. Use the exact paths if several candidates exist.
+1. Merge the reviewed source into `dev`. Make all application versions agree
+   (Tauri config, frontend package, Cargo package and lockfile). Check the
+   planned tag locally: `python3 scripts/check-release.py --tag v0.1.0-alpha.1`.
+   The workflow rejects any tag other than `v` plus the exact application version.
+2. On GitHub, choose **Actions → Desktop builds → Run workflow**, select that
+   branch, and enter the exact prerelease tag in **draft_tag**. Leaving it
+   empty builds and uploads artifacts only. This branch and the existing
+   separate **Desktop checks** workflow should be green before publication.
+3. The run builds all four architectures, then extracts and checks the Apple
+   Silicon source and compares its regenerated CycloneDX inventory. This stage
+   also retains a dependency license review CSV; it is not a substitute for
+   bundled license notices. The draft job downloads only the Apple Silicon
+   artifact from the same run, checks its file list, commit and SHA-256 sums, and
+   stages it in a GitHub **draft prerelease** pinned to the run's exact commit.
+   It verifies GitHub's stored asset digests. Nothing is tagged or published by
+   this workflow. Existing nonmatching assets cause a failure rather than
+   silently overwriting files; review or remove stale draft files manually.
+4. Review the draft, its candidate revision and all five assets. Run the
+   hardware and clean-install checks below. Before a public macOS download,
+   sign and notarize the approved build, rebuild and verify the checksums,
+   and finalize a dated changelog entry. Run
+   `python3 scripts/check-release.py --release --tag <version-tag>`.
+   Confirm the tag points to the exact commit used for the final files.
+5. The maintainer publishes from the draft **only after** the above gates pass.
+   Mark the alpha as a prerelease; do not promote experimental platform
+   artifacts to public installers. Never move an existing release tag.
+
+To verify a trusted candidate archive locally, pass its exact source and SBOM
+paths. This check executes the archive's build scripts:
 
 ```sh
-bash scripts/check-source.sh target/candidate/*/*-source.tar.gz target/candidate/*/*.cdx.json
+bash scripts/check-source.sh <source.tar.gz> <inventory.cdx.json>
 ```
-
-Before production distribution, configure [Developer ID signing and notarization](https://v2.tauri.app/distribute/sign/macos/),
-rebuild from the approved revision and calculate fresh checksums for the signed
-artifacts. Require maintainer approval before promoting the candidate to production.
 
 ## Support links
 

@@ -4431,6 +4431,7 @@ dependencies = [
  "ride-core",
  "rusqlite",
  "security-framework",
+ "semver",
  "serde",
  "serde_json",
  "store",

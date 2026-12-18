@@ -4,7 +4,7 @@ export const groups = [
   { label: "Setup", pages: ["Maps", "Devices", "Controls", "Profile"] },
 ] as const;
 export type Page = (typeof groups)[number]["pages"][number];
-export const panels = ["Rider & bike", "Map services", "Training calendar", "Places", "Privacy", "Diagnostics"] as const;
+export const panels = ["Rider & bike", "Map services", "Training calendar", "Places", "Privacy", "Diagnostics", "About"] as const;
 export type Panel = (typeof panels)[number];
 
 type Destination = { page: Page; panel?: Panel; detail: string; keywords?: string };
@@ -19,7 +19,8 @@ const destinations: Destination[] = [
   { page: "Controls", detail: "Bike buttons and keyboard shortcuts", keywords: "kickr steer zoom shifter handlebars" },
   { page: "Profile", panel: "Rider & bike", detail: "Weight, FTP, difficulty and heart rate zones", keywords: "kg power hr settings" },
   { page: "Profile", panel: "Privacy", detail: "Local data and online services", keywords: "storage network delete credentials" },
-  { page: "Profile", panel: "Diagnostics", detail: "Review and copy the local event log", keywords: "debug logs support troubleshooting version connection" },
+  { page: "Profile", panel: "Diagnostics", detail: "Review and copy the local event log", keywords: "debug logs support troubleshooting connection" },
+  { page: "Profile", panel: "About", detail: "Installed version and software updates", keywords: "version update upgrade download release" },
   { page: "Profile", panel: "Places", detail: "Home and saved starting points", keywords: "locations default" },
   { page: "Profile", panel: "Map services", detail: "Satellite imagery and contact details", keywords: "esri key" },
   { page: "Profile", panel: "Training calendar", detail: "Connect an iCal feed", keywords: "schedule sync calendar url" },

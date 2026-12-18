@@ -6,9 +6,21 @@ Known issues where relevant. No version has been released yet.
 
 ## [Unreleased]
 
-**Preparing 0.1.0-alpha.1** · private candidate, no release date yet.
+No changes yet.
+
+## [0.1.0-alpha.1] - 2026-12-18
+
+First alpha candidate. This entry records draft preparation; it is not a
+public release announcement.
 
 ### Added
+
+- Profile → About shows the installed version and build revision when available.
+  Check for published updates manually or opt into one idle check per launch.
+  Updates are never downloaded, installed or restarted automatically.
+- Desktop CI artifacts include platform and version information and checksums.
+  The release workflow can attach the verified Apple Silicon candidate to an
+  unpublished prerelease draft.
 
 - Persistent import progress through road replacement, including road counts and cleanup.
 - Installed road boundaries and area names during ride setup and on the ride map.
