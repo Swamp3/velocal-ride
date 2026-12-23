@@ -136,6 +136,7 @@ async fn capture(name: &str) -> Result<()> {
     }
 
     let directory = Path::new("trainer-recordings");
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {
