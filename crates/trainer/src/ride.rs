@@ -3,7 +3,10 @@
 //! This changes real resistance on a person. Commands are awaited in the loop
 //! body, never as a `select!` branch, so none is dropped half way.
 
-use crate::control::{release, simulation, simulation_road, take_control, target_power};
+use crate::control::{
+    can_recover, recover, release_steps, ride_easy, simulation, simulation_road, take_control,
+    target_power,
+};
 use crate::{Event, Trainer, wahoo};
 use anyhow::{Result, anyhow};
 use futures::FutureExt;
@@ -50,6 +53,8 @@ pub enum Input {
     /// A free ride: the elevations of a stretch of road.
     Heights(Key, Vec<f64>),
     Quit,
+    /// A shutdown request can queue behind a command already in flight.
+    Shutdown(Instant),
 }
 
 /// What the ride loop tells its user. Only an error on `Status` ends the ride.
@@ -76,6 +81,7 @@ pub enum Report<'a> {
     /// Saving works again and nothing was lost.
     Saved,
     Releasing,
+    ReleaseRetry,
     /// `ok` is false when the pedals may still be heavy: show `FALLBACKS`.
     Released {
         ok: bool,
@@ -156,14 +162,11 @@ pub async fn drive(
         failing: false,
     };
     let mut linked = false;
+    let mut shutdown = None;
     // Chosen before riding, so nothing in the ride changes what the release sends.
     // A workout may start at any time and leave the trainer holding watts, so a
     // trainer that can hold watts is eased in both modes.
-    let easy = match ride.control() {
-        Control::Erg => vec![target_power(ride.easy_watts() as i16), simulation(0.0)],
-        Control::Sim => vec![simulation(0.0)],
-        Control::None => Vec::new(),
-    };
+    let easy = ride_easy(ride.control(), ride.easy_watts());
     // A panic must not skip the release.
     let ended = AssertUnwindSafe(ride_loop(
         trainer,
@@ -172,22 +175,45 @@ pub async fn drive(
         &mut recorder,
         &mut report,
         &mut linked,
+        &mut shutdown,
     ))
     .catch_unwind()
     .await;
-    let _ = report(Report::Releasing);
+    // A broken progress callback must not bypass cleanup or the final flush.
+    let mut broken = false;
+    let mut notify = |event| {
+        broken |= std::panic::catch_unwind(AssertUnwindSafe(|| report(event))).is_err();
+    };
+    notify(Report::Releasing);
     // A trainer that is told nothing is never controlled, so there is nothing to release.
-    let released = easy.is_empty() || release(trainer, &easy).await;
-    let _ = report(Report::Released {
-        ok: released && linked,
-    });
+    // Leave room in the 30 s shutdown for disconnect (5 s), strap (2 s) and storage.
+    let now = Instant::now();
+    let deadline =
+        (now + Duration::from_secs(16)).min(shutdown.unwrap_or(now) + Duration::from_secs(21));
+    let step = (deadline.saturating_duration_since(now) / (easy.len() as u32 + 1))
+        .clamp(Duration::from_secs(1), crate::REPLY_TIMEOUT);
+    let ok = if easy.is_empty() || (release_steps(trainer, &easy, step).await && linked) {
+        true
+    } else if can_recover(&easy, deadline) {
+        notify(Report::ReleaseRetry);
+        recover(trainer, &easy, deadline, false).await
+    } else {
+        false
+    };
     let _ = trainer.disconnect().await;
+    notify(Report::Released { ok });
     // After the release, one last try. Not after a panic, which may have come from it.
     let result = ended.map_err(|_| anyhow!("the ride loop panicked"))?;
-    result.and(recorder.flush().map_err(|e| {
+    let saved = recorder.flush().map_err(|e| {
         let seconds = recorder.unsaved.len();
         e.context(format!("{seconds} s of the ride could not be saved"))
-    }))
+    });
+    if saved.is_ok() && recorder.failing {
+        notify(Report::Saved);
+    }
+    result.and(saved)?;
+    anyhow::ensure!(!broken, "the ride progress callback panicked");
+    Ok(())
 }
 
 /// Takes control and makes the pedals easy before any route grade. A trainer
@@ -207,6 +233,7 @@ async fn ride_loop(
     recorder: &mut Recorder<impl FnMut(&Sample) -> Result<()>>,
     report: &mut impl FnMut(Report) -> Result<()>,
     linked: &mut bool,
+    shutdown: &mut Option<Instant>,
 ) -> Result<()> {
     let started = Instant::now();
     let now_s = || started.elapsed().as_secs_f64();
@@ -231,7 +258,7 @@ async fn ride_loop(
             gear = None;
             held.clear();
             let _ = report(Report::LinkLost(format!("{error:#}")));
-            if !reconnect(trainer, ride, inputs, &mut paused, report).await {
+            if !reconnect(trainer, ride, inputs, &mut paused, shutdown, report).await {
                 return Ok(());
             }
             let _ = report(Report::Reconnected);
@@ -275,6 +302,7 @@ async fn ride_loop(
                     adjust(ride, change);
                     report(Report::Status { ride, gear: gear.as_ref(), paused })?;
                 }
+                Some(Input::Shutdown(at)) => { *shutdown = Some(at); return Ok(()); }
                 Some(Input::Quit) | None => return Ok(()),
             },
             event = trainer.next() => match event {
@@ -383,7 +411,7 @@ fn adjust(ride: &mut Ride, input: Input) {
                 road.add_heights(key, heights);
             }
         }
-        Input::Pause(_) | Input::Quit => {}
+        Input::Pause(_) | Input::Quit | Input::Shutdown(_) => {}
     }
 }
 
@@ -393,6 +421,7 @@ async fn reconnect(
     ride: &mut Ride,
     inputs: &mut UnboundedReceiver<Input>,
     paused: &mut bool,
+    shutdown: &mut Option<Instant>,
     report: &mut impl FnMut(Report) -> Result<()>,
 ) -> bool {
     loop {
@@ -410,6 +439,7 @@ async fn reconnect(
                             *paused = wanted;
                             let _ = report(Report::Paused(wanted));
                         }
+                        Some(Input::Shutdown(at)) => { *shutdown = Some(at); return false; }
                         Some(Input::Quit) | None => return false,
                         Some(change) => adjust(ride, change),
                     },
@@ -458,6 +488,7 @@ mod tests {
             Report::NotSaved(e) => format!("not saved: {e}"),
             Report::Saved => "saved again".into(),
             Report::Releasing => "releasing".into(),
+            Report::ReleaseRetry => "retrying release".into(),
             Report::Released { ok } => format!("released {ok}"),
             Report::Zoom(steps) => format!("zoom {steps}"),
             Report::Pad(pad) => format!("pad {pad:?}"),
@@ -649,11 +680,205 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn release_retry_after_link_loss_uses_the_original_easy_limits() {
+        let mut fake = Fake::default().at(5.0, Step::Drop);
+        let mut ride = road(5000, 0.0)
+            .with_control(Control::Erg)
+            .with_watts((80, 200));
+        let out = run(&mut fake, &mut ride, &[(10.2, Input::Quit)]).await;
+        out.result.unwrap();
+        assert_eq!(out.text.matches("released ").count(), 1);
+        assert!(
+            out.text
+                .ends_with("releasing\nretrying release\nreleased true\n"),
+            "{}",
+            out.text
+        );
+        assert!(
+            sent(&fake).ends_with(
+                &[
+                    "80 W", "0.0", "reset", "control", "start", "80 W", "0.0", "reset"
+                ]
+                .map(str::to_string)
+            )
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn release_retry_never_controls_an_unlinked_read_only_ride() {
+        let mut fake = Fake::default().at(5.0, Step::Vanish);
+        let mut ride = road(5000, 0.0).with_control(Control::None);
+        let out = run(&mut fake, &mut ride, &[(10.2, Input::Quit)]).await;
+        assert!(out.text.contains("link lost"));
+        assert!(out.text.ends_with("released true\n"));
+        assert_eq!(fake.release_attempts, 0);
+        assert!(fake.commands.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn release_retry_does_not_take_control_after_a_delayed_shutdown() {
+        let mut fake = Fake::default();
+        fake.reject = Some(3);
+        let stop = Input::Shutdown(Instant::now());
+        tokio::time::advance(Duration::from_secs(19)).await;
+        let out = run(
+            &mut fake,
+            &mut road(5000, 0.0).with_control(Control::Sim),
+            &[(0.05, stop)],
+        )
+        .await;
+        assert_eq!(sent(&fake)[3..], RELEASE);
+        assert_eq!((fake.release_attempts, fake.disconnects), (0, 1));
+        // Too late for a second attempt, so none is announced.
+        assert!(out.text.ends_with("releasing\nreleased false\n"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn release_retry_survives_a_panicking_progress_report() {
+        let mut fake = Fake::default();
+        fake.reject = Some(3);
+        let (tx, mut rx) = unbounded_channel();
+        tx.send(Input::Quit).unwrap();
+        let mut ride = road(5000, 0.0).with_control(Control::Sim);
+        let result = drive(
+            &mut fake,
+            &mut ride,
+            &mut rx,
+            |_| Ok(()),
+            |report| {
+                assert!(!matches!(report, Report::ReleaseRetry), "broken output");
+                Ok(())
+            },
+        )
+        .await;
+        assert!(result.is_err());
+        assert_eq!((fake.release_attempts, fake.disconnects), (1, 1));
+        assert!(sent(&fake).ends_with(&RELEASE.map(str::to_string)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn release_retry_is_bounded_and_aborts_before_takeover_on_timeout() {
+        let mut fake = Fake::default().at(5.0, Step::Drop);
+        fake.release_delay = Duration::from_secs(60);
+        let start = Instant::now();
+        let out = run(&mut fake, &mut road(5000, 0.0), &[(10.2, Input::Quit)]).await;
+        assert!(start.elapsed() < Duration::from_secs(16));
+        assert_eq!((fake.release_attempts, fake.disconnects), (1, 1));
+        assert_eq!(after_each_control(&fake).len(), 1);
+        assert!(out.text.ends_with("released false\n"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn release_retry_still_fits_after_a_bike_that_never_answers() {
+        let mut fake = Fake::default().at(5.0, Step::Silent(3));
+        // The slowest reconnect that still fits, then a disconnect that hangs.
+        fake.release_delay = Duration::from_millis(3900);
+        fake.disconnect_delay = crate::REPLY_TIMEOUT;
+        let start = Instant::now();
+        let out = run(&mut fake, &mut road(5000, 0.0), &[(10.2, Input::Quit)]).await;
+        out.result.unwrap();
+        assert!(
+            out.text
+                .ends_with("releasing\nretrying release\nreleased true\n"),
+            "{}",
+            out.text
+        );
+        // Reset is still sent on the first attempt.
+        assert!(
+            sent(&fake).ends_with(
+                &[
+                    "50 W", "0.0", "reset", "control", "start", "50 W", "0.0", "reset"
+                ]
+                .map(str::to_string)
+            )
+        );
+        // The app then gives the heart rate strap up to 2 s.
+        let strap = Duration::from_secs(2);
+        let quit = Duration::from_millis(10_200);
+        assert!(start.elapsed() - quit + strap < Duration::from_secs(30));
+        assert_eq!(fake.disconnects, 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn release_retry_at_the_end_of_a_ride_never_scans() {
+        let mut fake = Fake::default().at(5.0, Step::Drop);
+        fake.forgotten = true;
+        let out = run(&mut fake, &mut road(5000, 0.0), &[(10.2, Input::Quit)]).await;
+        assert_eq!((fake.release_attempts, fake.reconnects), (1, 0));
+        assert!(out.text.ends_with("released false\n"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn release_retry_rejected_first_step_and_partial_control() {
+        for (reject, expected, tail) in [
+            (None, true, vec!["control", "start", "0.0", "reset"]),
+            (Some(Command::RequestControl), false, vec!["control"]),
+            (
+                Some(Command::Start),
+                false,
+                vec!["control", "start", "0.0", "reset"],
+            ),
+            (
+                Some(Command::Reset),
+                false,
+                vec!["control", "start", "0.0", "reset"],
+            ),
+        ] {
+            let mut fake = Fake::default();
+            fake.reject = Some(3);
+            fake.reject_retry = reject;
+            let out = run(
+                &mut fake,
+                &mut road(5000, 0.0).with_control(Control::Sim),
+                &[(0.05, Input::Quit)],
+            )
+            .await;
+            assert_eq!((fake.release_attempts, fake.disconnects), (1, 1));
+            assert_eq!(sent(&fake)[3..5], RELEASE);
+            assert_eq!(sent(&fake)[5..], tail);
+            assert!(out.text.ends_with(&format!("released {expected}\n")));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn release_retry_final_flush_clears_the_save_warning() {
+        let (mut fake, mut ride) = (Fake::default(), road(5000, 0.0));
+        let (tx, mut rx) = unbounded_channel();
+        let ending = std::cell::Cell::new(false);
+        let mut notes = Vec::new();
+        drive(
+            &mut fake,
+            &mut ride,
+            &mut rx,
+            |_| {
+                if !ending.get() {
+                    tx.send(Input::Quit).unwrap();
+                    anyhow::bail!("disk full")
+                }
+                Ok(())
+            },
+            |r| {
+                if matches!(r, Report::Releasing) {
+                    ending.set(true)
+                }
+                if matches!(r, Report::NotSaved(_) | Report::Saved) {
+                    notes.push(describe(r))
+                }
+                Ok(())
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(notes, ["not saved: disk full", "saved again"]);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn quit_releases() {
         let (mut fake, mut ride) = (Fake::default(), road(5000, 8.0));
         let out = run(&mut fake, &mut ride, &[(5.0, Input::Quit)]).await;
         out.result.unwrap();
         assert_engaged_and_released(&fake);
+        assert_eq!(fake.release_attempts, 0);
         assert!(!out.text.contains("released false"));
     }
 
@@ -920,6 +1145,7 @@ mod tests {
         out.result.unwrap();
         assert_eq!(fake.reconnects, 0);
         assert!(out.text.contains("reconnect failed"));
+        assert_eq!(fake.release_attempts, 1);
         assert!(out.text.contains("released false"));
         // Still tries to release.
         let sent = sent(&fake);

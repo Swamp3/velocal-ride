@@ -1,5 +1,6 @@
 <script lang="ts" module>
   const paths = {
+    hud: "M21 10V5H3v14h7M13 13h8v6h-8z",
     home: "M5 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm14 14a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM8 5h9a3.5 3.5 0 0 1 0 7H7a3.5 3.5 0 0 0 0 7h9",
     "free-ride": "M5 20a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm14 0a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM5 16l4-8h7l-5 8H5Zm6 0L7 5H5m14 11L15 4h3",
     workouts: "M3 20v-6h4v6zm7 0V4h4v16zm7 0V9h4v11z",

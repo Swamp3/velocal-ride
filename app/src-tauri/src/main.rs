@@ -1,9 +1,13 @@
 //! The desktop app. The ride runs in `controller`; this file connects it to the
 //! window, the menu and the operating system.
 
+// A console window beside the app could be closed mid-ride, which skips the release.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod controller;
 mod diagnostics;
 mod fetch;
+mod hud;
 mod maps;
 mod updates;
 // No review or keychain commands in the desktop alpha. Retain the schema tests.
@@ -63,8 +67,14 @@ struct Block {
 // The watts of an ERG target are kept within the trainer's range in Rust.
 
 #[tauri::command]
-fn get_state(controller: Ctl) -> State {
-    controller.state()
+fn get_state(app: AppHandle, controller: Ctl) -> State {
+    window_state(&controller, app.get_webview_window("hud").is_some())
+}
+
+fn window_state(controller: &Controller, hud: bool) -> State {
+    let mut state = controller.state();
+    state.hud = hud;
+    state
 }
 
 #[tauri::command(async)]
@@ -497,30 +507,98 @@ fn ride_report(controller: Ctl, session_id: i64) -> Reply<store::Report> {
 }
 
 #[tauri::command]
-fn set_paused(controller: Ctl, paused: bool) {
-    controller.pause(paused);
+fn set_paused(controller: Ctl, generation: u32, paused: bool) -> Reply<()> {
+    controller.pause(generation, paused).map_err(text)
 }
 
 #[tauri::command]
-fn stop_ride(controller: Ctl) {
-    controller.stop();
+fn stop_ride(controller: Ctl, generation: u32, cancel: bool) -> Reply<()> {
+    controller.stop_ride(generation, cancel).map_err(text)
 }
 
 #[tauri::command]
-fn close_ride(controller: Ctl) {
-    controller.dismiss();
+fn close_ride(controller: Ctl, generation: u32, warning: bool) {
+    controller.dismiss(generation, warning);
 }
 
-/// The Quit button: ends any ride and releases the trainer first, like a signal.
+// Build off the event thread: a synchronous window creation can deadlock on Windows.
 #[tauri::command(async)]
-fn quit(app: AppHandle, controller: Ctl) {
-    controller.shutdown();
+fn open_hud(app: AppHandle, controller: Ctl) -> Reply<()> {
+    hud::open(&app, controller.state().phase).map_err(text)
+}
+
+#[tauri::command]
+fn close_hud(app: AppHandle) -> Reply<()> {
+    app.get_webview_window("hud")
+        .map_or(Ok(()), |hud| hud.close())
+        .map_err(|e| text(e.into()))
+}
+
+#[tauri::command]
+fn drag_hud(window: tauri::WebviewWindow) -> Reply<()> {
+    hud::drag(window).map_err(text)
+}
+
+/// The Quit button and "Stop and quit": ends any ride and releases the trainer first. Stays
+/// open when that failed.
+#[tauri::command(async)]
+fn quit(app: AppHandle, controller: Ctl) -> Reply<()> {
+    controller.quit().map_err(text)?;
     app.exit(0);
+    Ok(())
+}
+
+/// The page shows quit question number `ask`.
+#[tauri::command]
+fn quit_seen(controller: Ctl, ask: u32) {
+    controller.quit_seen(ask);
+}
+
+#[tauri::command]
+fn cancel_quit(controller: Ctl) {
+    controller.cancel_quit();
+}
+
+type Invoke = tauri::ipc::Invoke<tauri::Wry>;
+
+fn restrict_hud(handle: impl Fn(Invoke) -> bool) -> impl Fn(Invoke) -> bool {
+    move |invoke| {
+        let message = &invoke.message;
+        (is_main(message.webview_ref().label()) || hud::allows(message.command())) && handle(invoke)
+    }
+}
+
+fn is_main(label: &str) -> bool {
+    label == "main"
+}
+
+/// Whether a quit by the rider may exit now. During a ride or job the window asks first.
+fn may_quit(app: &AppHandle) -> bool {
+    let controller = app.state::<Arc<Controller>>();
+    let Some(window) = app.get_webview_window("main") else {
+        // Nobody left to ask.
+        controller.stop();
+        return !controller.holds_exit();
+    };
+    let now = controller.ask_quit();
+    if !now {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    now
 }
 
 #[tauri::command(async)]
-fn release_resistance(controller: Ctl) -> Reply<()> {
-    controller.release().map_err(text)
+fn release_resistance(
+    controller: Ctl,
+    window: tauri::WebviewWindow,
+    retry: Option<u32>,
+) -> Reply<()> {
+    if retry.is_none() && !is_main(window.label()) {
+        return Err("The HUD can only retry a failed release.".into());
+    }
+    controller.release(retry).map_err(text)
 }
 
 #[tauri::command(async)]
@@ -614,6 +692,7 @@ fn mode(trainer: Option<&str>, dev: bool, demo: bool) -> Mode {
         Some(name) if name.starts_with("fake-drop") => Mode::FakeDrop,
         Some(name) if name.starts_with("fake-sim") => Mode::FakeSim,
         Some(name) if name.starts_with("fake-pad") => Mode::FakePad,
+        Some(name) if name.starts_with("fake-asleep") => Mode::FakeAsleep(1),
         Some(name) if name.starts_with("fake") => Mode::Fake,
         _ if dev => Mode::Fake,
         _ => Mode::Real,
@@ -631,7 +710,9 @@ fn config() -> Result<Config> {
         .context("No Downloads folder available")?;
     let database = match mode {
         Mode::Real => "rides.db",
-        Mode::Fake | Mode::FakeDrop | Mode::FakeSim | Mode::FakePad => "fake.db",
+        Mode::Fake | Mode::FakeDrop | Mode::FakeSim | Mode::FakePad | Mode::FakeAsleep(_) => {
+            "fake.db"
+        }
     };
     Ok(Config {
         mode,
@@ -701,7 +782,40 @@ fn watch_signals(app: AppHandle, controller: Arc<Controller>) -> Result<()> {
     Ok(())
 }
 
+/// A Windows release build has no console, so what stops the app is shown in a dialog.
+#[cfg(windows)]
+fn show_error(text: &str) {
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("Velocal Ride stopped")
+        .set_description(text)
+        .show();
+}
+
 fn main() -> Result<()> {
+    // Tauri panics when it cannot open the window.
+    #[cfg(windows)]
+    {
+        let print = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |panic| {
+            print(panic);
+            if std::thread::current().name() == Some("main") {
+                show_error(&format!(
+                    "{panic}\n\nIf you were riding, the pedals may be heavy. \
+                     Reopen the app and press Release resistance."
+                ));
+            }
+        }));
+    }
+    let result = run();
+    #[cfg(windows)]
+    if let Err(e) = &result {
+        show_error(&format!("{e:#}"));
+    }
+    result
+}
+
+fn run() -> Result<()> {
     let config = config()?;
     diagnostics::start(
         config.database.with_file_name("diagnostics.json"),
@@ -719,31 +833,34 @@ fn main() -> Result<()> {
         )
         .manage(controller.clone())
         .on_menu_event(|app, event| {
-            if event.id() == "quit" {
-                let controller = app.state::<Arc<Controller>>();
-                // The first Quit during a ride ends it and shows the result.
-                if controller.busy() {
-                    controller.stop();
-                } else {
-                    app.exit(0);
+            if event.id() == "quit" && may_quit(app) {
+                app.exit(0);
+            }
+        })
+        // The red button, Cmd-W and Alt-F4. Handled here so a dead webview cannot matter.
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. }
+                if is_main(window.label()) && !may_quit(window.app_handle()) =>
+            {
+                api.prevent_close()
+            }
+            WindowEvent::Destroyed if is_main(window.label()) => {
+                if let Some(hud) = window.get_webview_window("hud") {
+                    let _ = hud.destroy();
                 }
             }
+            #[cfg(target_os = "macos")]
+            WindowEvent::Destroyed if window.label() == "hud" => hud::panel::close(),
+            _ => {}
         })
-        // The red button and Cmd-W. Handled here so a dead webview cannot matter.
-        .on_window_event(|window, event| {
-            let controller = window.state::<Arc<Controller>>();
-            if let WindowEvent::CloseRequested { api, .. } = event
-                && controller.busy()
-            {
-                api.prevent_close();
-                controller.stop();
-            }
-        })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(restrict_hud(tauri::generate_handler![
             get_state,
             updates::installed_app,
             updates::check_app_update,
             updates::open_app_releases,
+            open_hud,
+            close_hud,
+            drag_hud,
             diagnostics::read_diagnostics,
             diagnostics::clear_diagnostics,
             routes,
@@ -797,6 +914,8 @@ fn main() -> Result<()> {
             close_ride,
             release_resistance,
             quit,
+            quit_seen,
+            cancel_quit,
             history,
             interrupted_rides,
             dismiss_ride,
@@ -805,15 +924,24 @@ fn main() -> Result<()> {
             scan_devices,
             check_trainer,
             use_devices,
-        ])
+        ]))
         .setup({
             let controller = controller.clone();
             move |app| Ok(watch_signals(app.handle().clone(), controller)?)
         })
         .build(tauri::generate_context!())?;
 
-    app.run(move |_, event| match event {
-        RunEvent::ExitRequested { api, .. } if controller.busy() => {
+    app.run(move |app, event| match event {
+        // The last window is gone or the system asks.
+        RunEvent::ExitRequested {
+            code: None, api, ..
+        } => {
+            if !may_quit(app) {
+                api.prevent_exit();
+            }
+        }
+        // Our own exit, e.g. after a signal, while the trainer is still in use.
+        RunEvent::ExitRequested { api, .. } if controller.holds_exit() => {
             api.prevent_exit();
             controller.stop();
         }
@@ -832,6 +960,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hud_is_only_opened_during_a_ride_and_never_handles_quit() {
+        use controller::Phase::*;
+        for phase in [Connecting, Riding, Reconnecting, Paused, Releasing] {
+            assert!(hud::can_open(phase));
+        }
+        for phase in [Idle, Working, Finished] {
+            assert!(!hud::can_open(phase));
+        }
+        for cmd in [
+            "quit_seen",
+            "quit",
+            "cancel_quit",
+            "close_ride",
+            "open_hud",
+            "start_ride",
+            "installed_app",
+            "check_app_update",
+            "open_app_releases",
+        ] {
+            assert!(!hud::allows(cmd));
+        }
+        assert!(hud::allows("close_hud"));
+        assert!(hud::allows("stop_ride"));
+    }
+
+    #[test]
+    fn only_closing_main_can_ask_to_quit() {
+        assert!(is_main("main"));
+        assert!(!is_main("hud"));
+        assert!(!is_main("other"));
+    }
+
+    #[test]
     fn only_a_release_build_without_fake_touches_bluetooth() {
         assert_eq!(mode(None, false, true), Mode::Fake);
         assert_eq!(mode(Some("KICKR BIKE"), false, true), Mode::Fake);
@@ -842,6 +1003,7 @@ mod tests {
         assert_eq!(mode(Some("fake-drop"), false, false), Mode::FakeDrop);
         assert_eq!(mode(Some("fake-sim"), false, false), Mode::FakeSim);
         assert_eq!(mode(Some("fake-pad"), false, false), Mode::FakePad);
+        assert_eq!(mode(Some("fake-asleep"), false, false), Mode::FakeAsleep(1));
         assert_eq!(mode(None, true, false), Mode::Fake);
         assert_eq!(mode(Some("KICKR BIKE"), true, false), Mode::Fake);
     }

@@ -1,7 +1,7 @@
 //! Heart rate straps (Bluetooth Heart Rate service). A strap is optional: nothing
 //! here can pause or end a ride.
 
-use crate::{Adapter, Event, Peripheral, Trainer, ftms, limited};
+use crate::{Adapter, Event, Peripheral, Trainer, ftms, limited, same_device};
 use anyhow::{Context, Result};
 use btleplug::api::{Central, Peripheral as _, RetrievePeripheralsOptions};
 use futures::StreamExt;
@@ -60,8 +60,12 @@ impl<T: Trainer> Trainer for WithHeartRate<'_, T> {
         Ok(event)
     }
 
-    async fn command(&mut self, command: ftms::Command) -> Result<()> {
-        self.trainer.command(command).await
+    async fn command_with_limit(&mut self, command: ftms::Command, limit: Duration) -> Result<()> {
+        self.trainer.command_with_limit(command, limit).await
+    }
+
+    async fn reconnect_for_release(&mut self) -> Result<()> {
+        self.trainer.reconnect_for_release().await
     }
 
     async fn control(&mut self) -> Result<(ride_core::ride::Control, (u16, u16))> {
@@ -77,15 +81,15 @@ impl<T: Trainer> Trainer for WithHeartRate<'_, T> {
     }
 }
 
-/// A fresh handle for a known strap. The Bluetooth library drops a device when
-/// it disconnects, so the old handle cannot connect again. This does not scan.
+/// A handle that can connect to a known strap again, see `same_device`. On macOS the
+/// Bluetooth library drops a device when it disconnects. This does not scan.
 async fn retrieve(adapter: &Adapter, strap: &Peripheral) -> Result<Peripheral> {
     let options = RetrievePeripheralsOptions {
         identifiers: Some(vec![strap.id()]),
         services: None,
     };
     let found = limited("finding the strap", adapter.retrieve_peripherals(options)).await?;
-    found.into_iter().next().context("the strap is gone")
+    Ok(same_device(found, strap.clone(), |p| p.id()))
 }
 
 /// Keeps a found strap connected until the task is aborted. It never scans: a

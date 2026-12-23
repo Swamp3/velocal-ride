@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import tomllib
@@ -78,7 +79,8 @@ def generate():
     version = json.loads((ROOT / "app/package.json").read_text())["version"]
     with tempfile.TemporaryDirectory() as folder:
         output = Path(folder) / "ui.json"
-        subprocess.run(["pnpm", "sbom", "--lockfile-only", "--sbom-format", "cyclonedx",
+        # Windows starts pnpm.cmd only by its full name.
+        subprocess.run([shutil.which("pnpm") or "pnpm", "sbom", "--lockfile-only", "--sbom-format", "cyclonedx",
                         "--sbom-spec-version", "1.6", "--sbom-type", "application",
                         "--out", str(output)], cwd=ROOT / "app", check=True, stdout=subprocess.DEVNULL)
         bom = json.loads(output.read_text())

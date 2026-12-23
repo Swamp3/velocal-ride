@@ -1,11 +1,11 @@
 //! A trainer without hardware, for development and tests. Runs on tokio time.
 
 use crate::{Event, Trainer, ftms};
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use ride_core::ride::Control;
 use std::collections::VecDeque;
 use std::time::Duration;
-use tokio::time::{Instant, sleep_until};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 const DATA_INTERVAL: Duration = Duration::from_millis(250);
 /// Readings come just after the ride's ticks, not at the same instant: a tick that races
@@ -20,6 +20,8 @@ pub enum Step {
     Drop,
     /// A drop where every reconnect fails.
     Vanish,
+    /// The next commands get no answer. Readings go on.
+    Silent(u32),
 }
 
 pub struct Fake {
@@ -27,6 +29,16 @@ pub struct Fake {
     pub commands: Vec<ftms::Command>,
     /// Successful reconnects.
     pub reconnects: u32,
+    pub release_attempts: u32,
+    pub disconnects: u32,
+    /// How long a reconnect takes.
+    pub release_delay: Duration,
+    pub disconnect_delay: Duration,
+    /// Commands left that get no answer.
+    pub unanswered: u32,
+    /// Only a scan finds it again.
+    pub forgotten: bool,
+    pub reject_retry: Option<ftms::Command>,
     /// Index into `commands` of one command to reject.
     pub reject: Option<usize>,
     pub power_w: i16,
@@ -46,6 +58,13 @@ impl Default for Fake {
         Self {
             commands: Vec::new(),
             reconnects: 0,
+            release_attempts: 0,
+            disconnects: 0,
+            release_delay: Duration::ZERO,
+            disconnect_delay: Duration::ZERO,
+            unanswered: 0,
+            forgotten: false,
+            reject_retry: None,
             reject: None,
             power_w: 200,
             cadence_rpm: 90.0,
@@ -89,6 +108,7 @@ impl Trainer for Fake {
                     Some((_, Step::Cadence(rpm))) => self.cadence_rpm = rpm,
                     Some((_, Step::Drop)) => self.dropped = true,
                     Some((_, Step::Vanish)) => (self.dropped, self.gone) = (true, true),
+                    Some((_, Step::Silent(commands))) => self.unanswered = commands,
                     None => {}
                 }
                 continue;
@@ -103,13 +123,26 @@ impl Trainer for Fake {
         }
     }
 
-    async fn command(&mut self, command: ftms::Command) -> Result<()> {
+    async fn command_with_limit(&mut self, command: ftms::Command, limit: Duration) -> Result<()> {
         self.commands.push(command);
         if self.dropped {
             bail!("no response to {command:?}");
         }
-        if self.reject == Some(self.commands.len() - 1) {
+        let watts = matches!(command, ftms::Command::TargetPower(_));
+        if (watts && self.control == Control::Sim)
+            || self.reject == Some(self.commands.len() - 1)
+            || (self.release_attempts > 0
+                && self
+                    .reject_retry
+                    .is_some_and(|c| c.encode() == command.encode()))
+        {
             bail!("{command:?} rejected: operation failed");
+        }
+        if self.unanswered > 0 {
+            self.unanswered -= 1;
+            timeout(limit, std::future::pending::<()>())
+                .await
+                .with_context(|| format!("no response to {command:?}"))?;
         }
         Ok(())
     }
@@ -119,6 +152,9 @@ impl Trainer for Fake {
     }
 
     async fn reconnect(&mut self) -> Result<()> {
+        if !self.release_delay.is_zero() {
+            sleep(self.release_delay).await;
+        }
         if self.gone {
             bail!("trainer not found");
         }
@@ -128,7 +164,23 @@ impl Trainer for Fake {
         Ok(())
     }
 
+    async fn reconnect_for_release(&mut self) -> Result<()> {
+        self.release_attempts += 1;
+        if !self.release_delay.is_zero() {
+            sleep(self.release_delay).await;
+        }
+        if self.gone || self.forgotten {
+            bail!("trainer not found");
+        }
+        self.dropped = false;
+        Ok(())
+    }
+
     async fn disconnect(&mut self) -> Result<()> {
+        self.disconnects += 1;
+        if !self.disconnect_delay.is_zero() {
+            sleep(self.disconnect_delay).await;
+        }
         Ok(())
     }
 }

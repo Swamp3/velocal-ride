@@ -70,10 +70,11 @@ test:
 
 .PHONY: check-recordings
 check-recordings:
-	python3 scripts/check-recordings.py
+	$(PYTHON) scripts/check-recordings.py
 
 check: check-recordings frontend sbom
-	python3 scripts/check-release.py
+	$(PYTHON) -B scripts/test_bike_report.py
+	$(PYTHON) scripts/check-release.py
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo test --workspace
@@ -136,17 +137,26 @@ app-fake: build-app
 candidate:
 	bash scripts/build-candidate.sh
 
+# The scripts read and print UTF-8, which is not the default on Windows.
+export PYTHONUTF8 := 1
 # macOS may ship an older python3 alongside a newer Homebrew installation.
+# On Windows python3 is usually missing or a Microsoft Store stub.
+ifeq ($(DESKTOP),Windows)
+SBOM_PYTHON ?= python
+else
 SBOM_PYTHON ?= $(shell for py in python3 python3.14 python3.13 python3.12 python3.11; do $$py -c 'import tomllib' 2>/dev/null && { echo $$py; break; }; done)
+endif
+# Enough for the scripts that need no tomllib.
+PYTHON = $(or $(SBOM_PYTHON),python3)
 .PHONY: sbom
 sbom:
-	@test -n "$(SBOM_PYTHON)" || { echo "Install Python 3.11+ to generate the SBOM"; exit 1; }
+	@$(if $(SBOM_PYTHON),,$(error Install Python 3.11+ to generate the SBOM))
 	$(SBOM_PYTHON) -B scripts/test_sbom.py
 	$(SBOM_PYTHON) -B scripts/sbom.py
 
 .PHONY: bike-report
 bike-report:
-	@python3 scripts/bike-report.py
+	@$(PYTHON) scripts/bike-report.py
 
 .PHONY: icons
 icons: app/node_modules/.velocal-installed

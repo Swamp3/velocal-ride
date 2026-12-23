@@ -11,8 +11,8 @@ pub mod wahoo;
 
 use anyhow::{Context, Result, anyhow, bail};
 use btleplug::api::{
-    Central, CharPropFlags, Characteristic, Manager as _, Peripheral as _, ScanFilter,
-    ValueNotification, WriteType,
+    Central, CharPropFlags, Characteristic, Manager as _, Peripheral as _,
+    RetrievePeripheralsOptions, ScanFilter, ValueNotification, WriteType,
 };
 pub use btleplug::platform::Adapter;
 use btleplug::platform::Manager;
@@ -57,7 +57,14 @@ pub trait Trainer {
     async fn next(&mut self) -> Result<Event>;
     /// Sends one command and waits for the confirmation. Do not drop half way:
     /// a late reply could then confirm the next command. After an error, reconnect.
-    async fn command(&mut self, command: ftms::Command) -> Result<()>;
+    async fn command(&mut self, command: ftms::Command) -> Result<()> {
+        self.command_with_limit(command, REPLY_TIMEOUT).await
+    }
+    /// Limit the exchange at the transport, not by cancelling a control sequence.
+    async fn command_with_limit(&mut self, command: ftms::Command, limit: Duration) -> Result<()>;
+    /// Fresh connection to this peripheral only. Dropping setup must leave the
+    /// pending handle on self so disconnect can cancel it. Never take control here.
+    async fn reconnect_for_release(&mut self) -> Result<()>;
     /// What the trainer accepts, and the watts a target may take.
     async fn control(&mut self) -> Result<(Control, (u16, u16))>;
     /// One attempt to find the trainer again. Control must then be taken again.
@@ -140,6 +147,12 @@ pub async fn scan(adapter: &Adapter, wanted: Option<&str>) -> Result<Vec<Found>>
 async fn scan_until(adapter: &Adapter, matches: impl Fn(&Found) -> bool) -> Result<Vec<Found>> {
     adapter.start_scan(ScanFilter::default()).await?;
 
+    let result = collect_scan(adapter, matches).await;
+    adapter.stop_scan().await?;
+    result
+}
+
+async fn collect_scan(adapter: &Adapter, matches: impl Fn(&Found) -> bool) -> Result<Vec<Found>> {
     let deadline = Instant::now() + SCAN_TIME;
     let mut found = Vec::new();
     while Instant::now() < deadline {
@@ -167,7 +180,6 @@ async fn scan_until(adapter: &Adapter, matches: impl Fn(&Found) -> bool) -> Resu
             break;
         }
     }
-    adapter.stop_scan().await?;
     Ok(found)
 }
 
@@ -191,6 +203,8 @@ pub struct Ftms {
     decoder: Decoder,
     started: Instant,
     control_subscribed: bool,
+    scanning: bool,
+    connecting: bool,
 }
 
 impl Ftms {
@@ -221,6 +235,8 @@ impl Ftms {
             decoder: Decoder::default(),
             started: Instant::now(),
             control_subscribed: false,
+            scanning: false,
+            connecting: false,
         })
     }
 
@@ -346,6 +362,16 @@ async fn reply(
     }
 }
 
+/// The handle for a new connection to the same bike or strap: fresh if the lookup returned it. Windows
+/// only returns connected devices, so after a disconnect the stored handle has to do.
+fn same_device<P, I: PartialEq>(found: Vec<P>, stored: P, id: impl Fn(&P) -> I) -> P {
+    let wanted = id(&stored);
+    found
+        .into_iter()
+        .find(|p| id(p) == wanted)
+        .unwrap_or(stored)
+}
+
 impl Trainer for Ftms {
     async fn next(&mut self) -> Result<Event> {
         loop {
@@ -357,7 +383,10 @@ impl Trainer for Ftms {
         }
     }
 
-    async fn command(&mut self, command: ftms::Command) -> Result<()> {
+    async fn command_with_limit(&mut self, command: ftms::Command, limit: Duration) -> Result<()> {
+        if self.scanning || self.connecting {
+            bail!("trainer reconnect interrupted");
+        }
         let c = self
             .find(ftms::CONTROL_POINT)
             .context("trainer lacks a Control Point")?;
@@ -377,7 +406,7 @@ impl Trainer for Ftms {
             let read = reply(&mut self.notifications, &mut self.queue, bytes[0]);
             anyhow::Ok(try_join(write, read).await?.1)
         };
-        match timeout(REPLY_TIMEOUT, exchange)
+        match timeout(limit, exchange)
             .await
             .with_context(|| format!("no response to {command:?}"))??
         {
@@ -402,12 +431,18 @@ impl Trainer for Ftms {
         // Never transfer a ride's active resistance to a similarly named trainer.
         let id = self.peripheral.id();
         let same = |f: &Found| f.trainer && f.peripheral.id() == id;
+        // A quit may cancel this future mid-scan. disconnect() then stops it.
+        self.scanning = true;
         let found = scan_until(&self.adapter, same).await?;
+        self.scanning = false;
         let found = found
             .into_iter()
             .find(same)
             .with_context(|| format!("no FTMS device matching '{}'", self.wanted))?;
-        let mut new = Self::connect(self.adapter.clone(), &self.wanted, found.peripheral).await?;
+        self.peripheral = found.peripheral;
+        self.connecting = true;
+        let mut new =
+            Self::connect(self.adapter.clone(), &self.wanted, self.peripheral.clone()).await?;
         if let Err(e) = new.subscribe_ride().await {
             // A bike left connected stops advertising, so no scan would find it.
             let _ = new.disconnect().await;
@@ -417,8 +452,38 @@ impl Trainer for Ftms {
         Ok(())
     }
 
+    async fn reconnect_for_release(&mut self) -> Result<()> {
+        // Never reuse a stream that may have a late acknowledgement, or scan by name.
+        if self.scanning || self.connecting || self.peripheral.is_connected().await? {
+            self.disconnect().await?;
+        }
+        let options = RetrievePeripheralsOptions {
+            identifiers: Some(vec![self.peripheral.id()]),
+            services: None,
+        };
+        let found = self.adapter.retrieve_peripherals(options).await?;
+        self.peripheral = same_device(found, self.peripheral.clone(), |p| p.id());
+        // Store the new handle before connect: even a timed-out macOS connect needs disconnect.
+        self.connecting = true;
+        *self = Self::connect(self.adapter.clone(), &self.wanted, self.peripheral.clone()).await?;
+        Ok(())
+    }
+
     async fn disconnect(&mut self) -> Result<()> {
-        limited("disconnect", self.peripheral.disconnect()).await
+        // Cancelling setup must not leave a scan or a pending connection behind.
+        let stop = async {
+            if self.scanning {
+                limited("stop scan", self.adapter.stop_scan()).await?;
+                self.scanning = false;
+            }
+            anyhow::Ok(())
+        };
+        let (stopped, disconnected) =
+            tokio::join!(stop, limited("disconnect", self.peripheral.disconnect()));
+        if disconnected.is_ok() {
+            self.connecting = false;
+        }
+        stopped.and(disconnected)
     }
 }
 
@@ -432,6 +497,15 @@ mod tests {
             service_uuid: ftms::SERVICE,
             value: value.to_vec(),
         }
+    }
+
+    #[test]
+    fn a_release_reconnects_to_a_fresh_or_the_stored_handle_of_the_same_bike() {
+        let pick = |found| same_device(found, ("bike", "stored"), |p: &(&str, &str)| p.0);
+        assert_eq!(pick(vec![("bike", "fresh")]), ("bike", "fresh"));
+        // Windows returns nothing for a bike that is not connected.
+        assert_eq!(pick(vec![]), ("bike", "stored"));
+        assert_eq!(pick(vec![("other", "fresh")]), ("bike", "stored"));
     }
 
     #[tokio::test]

@@ -1,7 +1,5 @@
 name: Desktop builds
 on:
-  push:
-    branches: [dev, main]
   workflow_dispatch:
     inputs:
       draft_tag:
@@ -45,10 +43,10 @@ jobs:
             runner: ubuntu-24.04
             arch: X64
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.13"
       - name: Check that the source contains no private recordings
@@ -56,7 +54,7 @@ jobs:
       - name: Test release artifact validation without network
         if: matrix.platform == 'macos-arm64'
         run: python -B scripts/test_release_artifacts.py
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
       - name: Install Linux build prerequisites
@@ -146,7 +144,7 @@ jobs:
           bash scripts/check-source.sh "$path/$prefix-source.tar.gz" "$path/$prefix.cdx.json"
       - name: Upload the license review inventory
         if: matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && inputs.draft_tag != ''
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: license-review-${{ github.sha }}
           path: target/source-review/dependencies-*.csv
@@ -172,7 +170,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: python scripts/package-ci-build.py "$PLATFORM" "$VERSION" "$GITHUB_SHA"
       - name: Upload this platform's validated files
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: velocal-${{ matrix.platform }}-${{ github.sha }}
           path: target/ci-artifact/*
@@ -190,13 +188,13 @@ jobs:
       group: velocal-draft-release
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.13"
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: velocal-macos-arm64-${{ github.sha }}
           path: target/stage-alpha

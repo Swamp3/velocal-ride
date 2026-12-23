@@ -27,13 +27,18 @@ use store::{Home, Ridden, Session, Store};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{oneshot, watch};
 use trainer::Trainer;
-use trainer::control::{FALLBACKS, GRADE_PCT, connect_matching, lock, rescue};
+use trainer::control::{
+    FALLBACKS, GRADE_PCT, connect_matching, lock, recover, rescue, rescue_easy, ride_easy,
+};
 use trainer::fake::{Fake, Step};
 use trainer::hr::{self, Latest, WithHeartRate};
 use trainer::ride::{Input, Pad, Report, drive};
 
 /// How long quitting waits for a release. Covers its command and disconnect timeouts.
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(30);
+/// How long a page may take to show the quit question before it counts as dead. More
+/// presses stretch that to twice as long, never further.
+const ANSWER_LIMIT: Duration = Duration::from_secs(5);
 const DEFAULT_TRAINER: &str = "KICKR BIKE";
 const SIM_NOTICE: &str = "This trainer cannot hold watts: it rides the road, and you follow the target \
      with your gears.";
@@ -48,6 +53,8 @@ pub enum Mode {
     FakeSim,
     /// The steer buttons are pressed every 3 s: right, right, left.
     FakePad,
+    /// So many manual releases find no trainer, as if it were asleep.
+    FakeAsleep(u8),
 }
 
 /// What the trainer is told during a ride on a route.
@@ -99,6 +106,10 @@ impl Phase {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct State {
     pub phase: Phase,
+    /// Filled on each poll, not stored by the ride loop.
+    pub hud: bool,
+    /// Changes before connecting, even if a session is never created.
+    pub generation: u32,
     pub fake: bool,
     pub name_search: bool,
     pub message: Option<String>,
@@ -178,6 +189,12 @@ pub struct State {
     pub download: Option<String>,
     /// How far `download` is, 0 to 1; `None` when it cannot be told: the bar then just runs.
     pub download_progress: Option<f32>,
+    /// The number of a quit waiting for the rider's answer. The page shows the question and
+    /// confirms that with `quit_seen`.
+    pub quit_ask: Option<u32>,
+    /// "Stop and quit" ran into `SHUTDOWN_LIMIT`: the next quit exits without asking.
+    #[serde(skip)]
+    quit_stuck: bool,
 }
 
 /// A handlebar press. `seq` counts up for the whole app run, so the webview applies each
@@ -231,6 +248,11 @@ pub struct Download {
 #[derive(Default)]
 pub(crate) struct Shared {
     pub(crate) state: State,
+    /// Quit questions so far, and the last one the page showed.
+    quit_asks: u32,
+    quit_seen: u32,
+    /// The last quit request. A held key keeps moving it.
+    quit_pressed: Option<Instant>,
     /// A free ride's route as it has grown, for the map.
     route: Option<Route>,
     /// Reaches the active ride.
@@ -238,6 +260,8 @@ pub(crate) struct Shared {
     paused: bool,
     /// What the trainer accepts, known once the ride has asked it.
     control: Option<Control>,
+    /// What made that trainer easy, for another release of it.
+    easy: Vec<trainer::ftms::Command>,
     firmware: Option<String>,
     last_capability: Option<(String, Control)>,
     /// The last `PadPress::seq` given.
@@ -365,7 +389,7 @@ enum Job {
         lock: File,
     },
     Release {
-        trainer_name: String,
+        trainer_name: Option<String>,
         lock: File,
     },
     Check {
@@ -437,6 +461,10 @@ impl Controller {
     pub fn state(&self) -> State {
         let shared = lock_shared(&self.shared);
         let mut state = shared.state.clone();
+        // Keep both windows in Releasing until the final save and disconnect finish.
+        if state.phase == Phase::Releasing {
+            state.release_ok = None;
+        }
         state.name_search = self.services.name_search;
         if let Some((name, control)) = &shared.last_capability {
             state.last_trainer = Some(name.clone());
@@ -965,9 +993,14 @@ impl Controller {
 
         let mut shared = lock_shared(&self.shared);
         ensure!(!shared.state.phase.busy(), "the trainer is already in use");
+        ensure!(
+            shared.state.release_ok != Some(false),
+            "Release the resistance or dismiss the release warning before starting a new ride."
+        );
         let held = self.claim()?;
         let (sender, inputs) = unbounded_channel();
         shared.state = State {
+            generation: shared.state.generation + 1,
             phase: Phase::Connecting,
             route_name: name.clone(),
             length_m: route.length_m(),
@@ -1003,21 +1036,41 @@ impl Controller {
         })
     }
 
-    /// Easy resistance, for a bike left heavy. Also checks the connection.
-    pub fn release(&self) -> Result<()> {
-        let trainer_name = self.store()?.settings()?.trainer_name;
+    /// Easy resistance, for a bike left heavy. Also checks the connection. While a release is
+    /// unconfirmed every button repeats that one, never a newly selected trainer.
+    pub fn release(&self, retry: Option<u32>) -> Result<()> {
+        let selected = retry
+            .is_none()
+            .then(|| self.store().and_then(|store| store.settings()));
         let mut shared = lock_shared(&self.shared);
-        ensure!(!shared.state.phase.busy(), "the trainer is already in use");
+        let state = &shared.state;
+        ensure!(!state.phase.busy(), "the trainer is already in use");
+        let pending = state.release_ok == Some(false);
+        ensure!(
+            retry.is_none_or(|generation| pending && state.generation == generation),
+            "That release is no longer pending."
+        );
+        let trainer_name = match selected {
+            Some(settings) if !pending => {
+                let name = settings?.trainer_name;
+                Some(name.unwrap_or_else(|| DEFAULT_TRAINER.into()))
+            }
+            _ => None,
+        };
         let held = self.claim()?;
-        shared.state = State {
-            phase: Phase::Working,
+        let next = State {
+            generation: state.generation + 1,
+            phase: Phase::Releasing,
             message: Some("releasing the resistance".into()),
+            warning: state.warning.clone(),
             ..idle(&self.config)
         };
         self.send(Job::Release {
-            trainer_name: trainer_name.unwrap_or_else(|| DEFAULT_TRAINER.into()),
+            trainer_name,
             lock: held,
-        })
+        })?;
+        shared.state = next;
+        Ok(())
     }
 
     /// Probe notifications and features without sending any control commands.
@@ -1033,7 +1086,7 @@ impl Controller {
         shared.state = State {
             phase: Phase::Working,
             message: Some(format!("Checking {trainer_name}…")),
-            ..idle(&self.config)
+            ..after_job(&self.config, &shared.state)
         };
         let (reply, result) = oneshot::channel();
         self.send(Job::Check {
@@ -1053,7 +1106,7 @@ impl Controller {
         shared.state = State {
             phase: Phase::Working,
             message: Some("scanning".into()),
-            ..idle(&self.config)
+            ..after_job(&self.config, &shared.state)
         };
         let (reply, devices) = oneshot::channel();
         self.send(Job::Scan { reply, lock: held })?;
@@ -1066,8 +1119,22 @@ impl Controller {
             .map_err(|_| anyhow!("the control thread stopped: restart the app"))
     }
 
-    pub fn pause(&self, paused: bool) {
-        self.input(Input::Pause(paused));
+    pub fn pause(&self, generation: u32, paused: bool) -> Result<()> {
+        let shared = lock_shared(&self.shared);
+        ensure!(
+            shared.state.generation == generation
+                && matches!(
+                    shared.state.phase,
+                    Phase::Riding | Phase::Paused | Phase::Reconnecting
+                ),
+            "That ride is no longer active."
+        );
+        shared
+            .inputs
+            .as_ref()
+            .context("No ride")?
+            .send(Input::Pause(paused))
+            .map_err(|_| anyhow!("Ride ended"))
     }
 
     /// Starts a stored workout during a ride, on the route or road as it is. One at
@@ -1118,21 +1185,141 @@ impl Controller {
 
     /// Ends the ride, which releases the trainer. Does nothing without a ride.
     pub fn stop(&self) {
+        Self::stop_locked(&mut lock_shared(&self.shared));
+    }
+
+    pub fn stop_ride(&self, generation: u32, cancel: bool) -> Result<()> {
         let mut shared = lock_shared(&self.shared);
+        let phase = shared.state.phase;
+        ensure!(
+            shared.state.generation == generation
+                && if cancel {
+                    phase == Phase::Connecting
+                } else {
+                    matches!(phase, Phase::Riding | Phase::Paused | Phase::Reconnecting)
+                },
+            "The ride changed. Check its status and try again."
+        );
+        Self::stop_locked(&mut shared);
+        Ok(())
+    }
+
+    fn stop_locked(shared: &mut Shared) {
         if shared.state.phase == Phase::Connecting {
             shared.state.message = Some("cancelling".into());
         }
         if let Some(inputs) = &shared.inputs {
-            let _ = inputs.send(Input::Quit);
+            let _ = inputs.send(Input::Shutdown(tokio::time::Instant::now()));
         }
     }
 
     /// Leaves the finish screen.
-    pub fn dismiss(&self) {
+    pub fn dismiss(&self, generation: u32, warning: bool) {
         let mut shared = lock_shared(&self.shared);
-        if !shared.state.phase.busy() {
-            shared.state = idle(&self.config);
+        if shared.state.generation != generation {
+            return;
         }
+        if warning && shared.state.phase == Phase::Idle && shared.state.release_ok == Some(false) {
+            shared.state = State {
+                generation: generation + 1,
+                ..idle(&self.config)
+            };
+        } else if !warning && shared.state.phase == Phase::Finished {
+            shared.state = after_job(&self.config, &shared.state);
+        }
+    }
+
+    /// The trainer is in use, and no failed "Stop and quit" lets the next quit through.
+    pub fn holds_exit(&self) -> bool {
+        let state = &lock_shared(&self.shared).state;
+        state.phase.busy() && !state.quit_stuck
+    }
+
+    /// Whether to exit at once. Otherwise the page asks the rider; asking again changes
+    /// nothing. Without a page that shows the question, the ride ends as if by `stop`.
+    pub fn ask_quit(self: &Arc<Self>) -> bool {
+        if !self.holds_exit() {
+            return true;
+        }
+        let mut shared = lock_shared(&self.shared);
+        shared.quit_pressed = Some(Instant::now());
+        // Every new request needs a page that is still alive, one at a time.
+        if shared.state.quit_ask.is_none() || shared.quit_seen == shared.quit_asks {
+            shared.quit_asks += 1;
+            let ask = shared.quit_asks;
+            shared.state.quit_ask = Some(ask);
+            let controller = self.clone();
+            let asked = Instant::now();
+            std::thread::spawn(move || {
+                while let Some(left) = controller.unanswered(ask, asked) {
+                    std::thread::sleep(left);
+                }
+            });
+        }
+        false
+    }
+
+    /// How long the page still has to show this question. `None` once that is settled: shown,
+    /// withdrawn, or too late and the ride is stopped. Counted from the last press, so a key
+    /// held for a moment does not quit right after the stop, but at most twice `ANSWER_LIMIT`
+    /// from `asked`: a rider who keeps pressing must not put off the release.
+    fn unanswered(&self, ask: u32, asked: Instant) -> Option<Duration> {
+        let mut shared = lock_shared(&self.shared);
+        if shared.state.quit_ask != Some(ask) || shared.quit_seen >= ask {
+            return None;
+        }
+        let waited = shared
+            .quit_pressed
+            .map_or(ANSWER_LIMIT, |at| at.elapsed())
+            .max(asked.elapsed().saturating_sub(ANSWER_LIMIT));
+        if waited < ANSWER_LIMIT {
+            return Some(ANSWER_LIMIT - waited);
+        }
+        shared.state.quit_ask = None;
+        Self::stop_locked(&mut shared);
+        None
+    }
+
+    pub fn quit_seen(&self, ask: u32) {
+        lock_shared(&self.shared).quit_seen = ask;
+    }
+
+    /// "Keep riding".
+    pub fn cancel_quit(&self) {
+        lock_shared(&self.shared).state.quit_ask = None;
+    }
+
+    /// "Stop and quit": an error means the rider must see something before the app exits.
+    pub fn quit(&self) -> Result<()> {
+        if !self.holds_exit() {
+            return Ok(());
+        }
+        self.shutdown();
+        Self::quit_result(&mut lock_shared(&self.shared).state)
+    }
+
+    fn quit_result(state: &mut State) -> Result<()> {
+        state.quit_ask = None;
+        state.quit_stuck = state.phase.busy();
+        ensure!(
+            state.phase != Phase::Working || state.release_ok == Some(false),
+            "The Bluetooth job did not finish within 30 s. Quit again to exit, which can take another 30 s."
+        );
+        ensure!(
+            !state.quit_stuck,
+            "The trainer was not released within 30 s and the pedals may be heavy. If they are, \
+             stop pedalling and unplug the bike. Quit again to exit, which can take another 30 s."
+        );
+        ensure!(
+            state.release_ok != Some(false),
+            "The trainer was not released, so the pedals may be heavy. Press Release resistance. \
+             Quitting again exits without another try."
+        );
+        ensure!(
+            state.warning.is_none(),
+            "Not everything was saved, see below. Quit again to exit."
+        );
+        Ok(())
     }
 
     /// For quitting: ends any ride and blocks until the trainer is released.
@@ -1191,7 +1378,9 @@ impl Controller {
     pub fn export_path(&self, session: i64) -> Result<PathBuf> {
         let prefix = match self.config.mode {
             Mode::Real => "ride",
-            Mode::Fake | Mode::FakeDrop | Mode::FakeSim | Mode::FakePad => "fake-ride",
+            Mode::Fake | Mode::FakeDrop | Mode::FakeSim | Mode::FakePad | Mode::FakeAsleep(_) => {
+                "fake-ride"
+            }
         };
         let start = self.store()?.start_unix(session)?;
         Ok(self.config.export_dir.join(format!("{prefix}-{start}.fit")))
@@ -1270,6 +1459,20 @@ fn now_unix() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+/// Done and read-only Bluetooth jobs are not proof that the pedals are safe.
+fn after_job(config: &Config, state: &State) -> State {
+    State {
+        generation: state.generation,
+        release_ok: state.release_ok.filter(|ok| !ok),
+        warning: if state.release_ok == Some(false) {
+            state.warning.clone()
+        } else {
+            None
+        },
+        ..idle(config)
+    }
+}
+
 fn idle(config: &Config) -> State {
     State {
         fake: config.mode != Mode::Real,
@@ -1312,6 +1515,16 @@ async fn connect(
 async fn serve(mut jobs: UnboundedReceiver<Job>, config: Config, shared: Handle) {
     // Created on first use: fake mode must never touch Bluetooth.
     let mut adapter = None;
+    // Keep the original handle on this thread. A setting, scan or compatibility
+    // check must never redirect a manual retry to another bike.
+    let mut original = None;
+    let mut simulated = None;
+    // The name the last manual release looked for, until a ride starts.
+    let mut asked: Option<String> = None;
+    let mut asleep = match config.mode {
+        Mode::FakeAsleep(releases) => releases,
+        _ => 0,
+    };
     while let Some(job) = jobs.recv().await {
         match job {
             Job::Ride {
@@ -1319,6 +1532,9 @@ async fn serve(mut jobs: UnboundedReceiver<Job>, config: Config, shared: Handle)
                 mut inputs,
                 lock,
             } => {
+                original = None;
+                simulated = None;
+                asked = None;
                 diagnostics::record(Event::RideConnecting);
                 let work = async {
                     if config.mode == Mode::Real {
@@ -1337,7 +1553,7 @@ async fn serve(mut jobs: UnboundedReceiver<Job>, config: Config, shared: Handle)
                         if cancelled {
                             return Ok(());
                         }
-                        let mut bike = bike?;
+                        let bike = original.insert(bike?);
                         let firmware = bike.firmware_version().await;
                         lock_shared(&shared).firmware = firmware;
                         match bike.subscribe_ride().await {
@@ -1363,17 +1579,29 @@ async fn serve(mut jobs: UnboundedReceiver<Job>, config: Config, shared: Handle)
                             (strap, tokio::spawn(follow))
                         });
                         let mut both = WithHeartRate {
-                            trainer: &mut bike,
+                            trainer: bike,
                             latest,
                         };
                         let result = run(&mut both, *plan, inputs, &config, &shared).await;
                         if let Some((strap, task)) = following {
                             task.abort();
-                            hr::stop(&adapter, &strap).await;
+                            let _ = task.await;
+                            let _ = tokio::time::timeout(
+                                Duration::from_secs(2),
+                                hr::stop(&adapter, &strap),
+                            )
+                            .await;
                         }
                         result
                     } else {
-                        run(&mut fake(config.mode), *plan, inputs, &config, &shared).await
+                        run(
+                            simulated.insert(fake(config.mode)),
+                            *plan,
+                            inputs,
+                            &config,
+                            &shared,
+                        )
+                        .await
                     }
                 };
                 let result = guarded(work).await;
@@ -1383,16 +1611,31 @@ async fn serve(mut jobs: UnboundedReceiver<Job>, config: Config, shared: Handle)
             }
             Job::Release { trainer_name, lock } => {
                 diagnostics::record(Event::ManualRelease);
+                if let Some(name) = trainer_name {
+                    asked = Some(name);
+                    original = None;
+                    simulated = None;
+                }
                 let work = async {
-                    if config.mode == Mode::Real {
-                        let adapter = bluetooth(&mut adapter).await?;
-                        let mut bike = connect(adapter, &trainer_name, || false).await?;
-                        let ok = rescue(&mut bike).await;
-                        let _ = bike.disconnect().await;
-                        ok
-                    } else {
-                        rescue(&mut fake(config.mode)).await
+                    let easy = lock_shared(&shared).easy.clone();
+                    if let Some(bike) = &mut original {
+                        return retry_original(bike, &easy).await;
                     }
+                    if let Some(bike) = &mut simulated {
+                        return retry_original(bike, &easy).await;
+                    }
+                    // Never connected, so the whole release, also when it is repeated.
+                    let name = asked.as_deref().context("Original trainer unavailable")?;
+                    if asleep > 0 {
+                        asleep -= 1;
+                        bail!("no FTMS device matching '{name}'");
+                    }
+                    if config.mode != Mode::Real {
+                        return release_new(simulated.insert(fake(config.mode)), &shared).await;
+                    }
+                    let adapter = bluetooth(&mut adapter).await?;
+                    let bike = original.insert(connect(adapter, name, || false).await?);
+                    release_new(bike, &shared).await
                 };
                 let result = guarded(work).await;
                 drop(lock);
@@ -1435,7 +1678,8 @@ async fn serve(mut jobs: UnboundedReceiver<Job>, config: Config, shared: Handle)
                     diagnostics::record(Event::CompatibilityFailed);
                 }
                 drop(lock);
-                lock_shared(&shared).state = idle(&config);
+                let mut data = lock_shared(&shared);
+                data.state = after_job(&config, &data.state);
                 let _ = reply.send(result);
             }
             Job::Scan { reply, lock } => {
@@ -1459,11 +1703,29 @@ async fn serve(mut jobs: UnboundedReceiver<Job>, config: Config, shared: Handle)
                     Event::ScanFailed
                 });
                 drop(lock);
-                lock_shared(&shared).state = idle(&config);
+                let mut data = lock_shared(&shared);
+                data.state = after_job(&config, &data.state);
                 let _ = reply.send(result);
             }
         }
     }
+}
+
+/// The first manual release on a bike, in whatever mode it was left.
+async fn release_new(bike: &mut impl Trainer, shared: &Handle) -> Result<bool> {
+    let easy = rescue_easy(bike).await;
+    lock_shared(shared).easy = easy.clone();
+    let ok = rescue(bike, &easy).await;
+    let _ = bike.disconnect().await;
+    ok
+}
+
+/// The same bike and settings again. Leaves 5 s of `SHUTDOWN_LIMIT` for the disconnect.
+async fn retry_original(bike: &mut impl Trainer, easy: &[trainer::ftms::Command]) -> Result<bool> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(24);
+    let ok = recover(bike, easy, deadline, true).await;
+    let _ = bike.disconnect().await;
+    Ok(ok)
 }
 
 async fn bluetooth(slot: &mut Option<trainer::Adapter>) -> Result<trainer::Adapter> {
@@ -1490,7 +1752,7 @@ fn note(shared: &Handle, text: String) {
 fn quit_requested(inputs: &mut UnboundedReceiver<Input>) -> bool {
     let mut quit = false;
     while let Ok(input) = inputs.try_recv() {
-        quit |= matches!(input, Input::Quit);
+        quit |= matches!(input, Input::Quit | Input::Shutdown(_));
     }
     quit
 }
@@ -1561,6 +1823,7 @@ async fn run(
         let mut data = lock_shared(shared);
         diagnostics::record(control.into());
         data.control = Some(control);
+        data.easy = ride_easy(control, watts.0);
         data.last_capability = Some((plan.trainer_name.clone(), control));
     }
     let limits = (f64::from(*GRADE_PCT.start()), f64::from(*GRADE_PCT.end()));
@@ -1834,7 +2097,7 @@ fn apply(shared: &mut Shared, report: Report) {
             shared.state.warning = Some(format!("The ride is not being saved: {e}. Retrying."));
         }
         Report::Saved => shared.state.warning = None,
-        Report::Releasing => shared.state.phase = Phase::Releasing,
+        Report::Releasing | Report::ReleaseRetry => shared.state.phase = Phase::Releasing,
         Report::Released { ok } => shared.state.release_ok = Some(ok),
     }
 }
@@ -1842,6 +2105,7 @@ fn apply(shared: &mut Shared, report: Report) {
 fn ride_over(shared: &Handle, result: Result<()>) {
     let mut shared = lock_shared(shared);
     shared.inputs = None;
+    let controlled = shared.control != Some(Control::None);
     let state = &mut shared.state;
     diagnostics::record(match (&result, state.session_id) {
         (Err(_), _) => Event::RideFailed,
@@ -1853,13 +2117,18 @@ fn ride_over(shared: &Handle, result: Result<()>) {
             state.message = Some(format!("{e:#}"));
             // Control may have been taken without a confirmed release.
             if state.session_id.is_some() && state.release_ok.is_none() {
-                state.release_ok = Some(false);
+                state.release_ok = Some(!controlled);
+            }
+            // Only a failed save or a panic ends a ride with an error, a lost link does not.
+            if state.session_id.is_some() {
+                state.warning = Some("The ride may not be fully saved.".into());
             }
         }
         // Cancelled before the ride began: nothing left to say.
         Ok(()) if state.session_id.is_none() => state.message = None,
         Ok(()) => {}
     }
+    state.quit_ask = None;
     // Without a session no ride happened: back to the start with the reason.
     state.phase = if state.session_id.is_some() {
         Phase::Finished
@@ -1886,6 +2155,7 @@ fn release_over(shared: &Handle, result: Result<bool>) {
         Ok(()) => "resistance released".into(),
         Err(e) => format!("not released: {e:#}"),
     });
+    state.quit_ask = None;
     state.phase = Phase::Idle;
 }
 
@@ -1917,14 +2187,75 @@ impl Drop for Awake {
     }
 }
 
-// shortcut: only macOS is kept awake, add Windows and Linux with their support.
-#[cfg(not(target_os = "macos"))]
+/// Belongs to the thread that made it: the control thread, which also drops it.
+#[cfg(windows)]
 struct Awake;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
 impl Awake {
     fn new() -> Self {
+        use windows_sys::Win32::System::Power::*;
+        // SAFETY: only sets flags of this thread.
+        unsafe {
+            SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
+        };
         Self
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Awake {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Power::*;
+        // SAFETY: as above.
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+    }
+}
+
+/// Asks the desktop over D-Bus, on a thread of its own: a slow desktop must not hold up the
+/// ride. The thread ends when this is dropped; a crash ends the connection, which undoes it too.
+// shortcut: a desktop with neither service may still sleep, add logind or the portal then.
+#[cfg(target_os = "linux")]
+struct Awake(#[allow(dead_code)] std::sync::mpsc::Sender<()>);
+
+#[cfg(target_os = "linux")]
+impl Awake {
+    fn new() -> Self {
+        let (held, dropped) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let Ok(bus) = dbus::blocking::Connection::new_session() else {
+                return;
+            };
+            // The first keeps the display on, the second stops the suspend.
+            let services = [
+                (
+                    "org.freedesktop.ScreenSaver",
+                    "/org/freedesktop/ScreenSaver",
+                ),
+                (
+                    "org.freedesktop.PowerManagement.Inhibit",
+                    "/org/freedesktop/PowerManagement/Inhibit",
+                ),
+            ]
+            .map(|(name, path)| {
+                // The bus name of the second has no ".Inhibit".
+                let service = name.trim_end_matches(".Inhibit");
+                (name, bus.with_proxy(service, path, Duration::from_secs(5)))
+            });
+            let cookies = services.each_ref().map(|(name, service)| {
+                service
+                    .method_call(*name, "Inhibit", ("Velocal Ride", "Riding"))
+                    .map(|(cookie,): (u32,)| cookie)
+            });
+            let _ = dropped.recv();
+            for ((name, service), cookie) in services.iter().zip(cookies) {
+                if let Ok(cookie) = cookie {
+                    let _: std::result::Result<(), _> =
+                        service.method_call(*name, "UnInhibit", (cookie,));
+                }
+            }
+        });
+        Self(held)
     }
 }
 
@@ -2160,6 +2491,8 @@ mod tests {
         let (_, state) = ride(&config, id, &mut fake, &[(30.0, Input::Quit)]).await;
         assert_eq!(state.phase, Phase::Finished);
         assert_eq!(state.release_ok, Some(false));
+        assert_eq!(fake.release_attempts, 1);
+        assert_eq!(state.warning, None, "all of it was saved");
         assert!(state.fallbacks.contains("make release"));
         let summary = Store::open(&config.database)
             .unwrap()
@@ -2236,6 +2569,11 @@ mod tests {
         ride_over(&shared, result);
         let state = lock_shared(&shared).state.clone();
         assert!(state.message.unwrap().contains("could not be saved"));
+        assert_eq!(
+            state.warning.as_deref(),
+            Some("The ride may not be fully saved.")
+        );
+        assert_eq!(state.release_ok, Some(true));
         assert_eq!(state.phase, Phase::Finished);
     }
 
@@ -2282,12 +2620,163 @@ mod tests {
     }
 
     #[test]
+    fn unresolved_release_survives_done_scan_and_check() {
+        let (config, id) = setup("pending-release", Mode::Fake);
+        let controller = Controller::new(config).unwrap();
+        {
+            let state = &mut lock_shared(&controller.shared).state;
+            state.phase = Phase::Finished;
+            state.release_ok = Some(false);
+            state.warning = Some("not saved".into());
+        }
+        controller.dismiss(controller.state().generation, false);
+        assert_eq!(controller.state().release_ok, Some(false));
+        controller.scan().unwrap().blocking_recv().unwrap().unwrap();
+        assert_eq!(controller.state().release_ok, Some(false));
+        controller
+            .check_trainer()
+            .unwrap()
+            .blocking_recv()
+            .unwrap()
+            .unwrap();
+        assert_eq!(controller.state().release_ok, Some(false));
+        assert!(controller.start(id, ControlMode::Grade).is_err());
+        assert_eq!(controller.state().warning.as_deref(), Some("not saved"));
+        // Without any bike to repeat it on, it stays unconfirmed.
+        let failed = press_release(&controller, None);
+        assert_eq!(failed.release_ok, Some(false));
+        assert_eq!(failed.warning.as_deref(), Some("not saved"));
+        let old = failed.generation;
+        controller.dismiss(old, true);
+        assert_eq!(controller.state().release_ok, None);
+        controller.start(id, ControlMode::Grade).unwrap();
+        assert_ne!(controller.state().generation, old);
+        assert!(controller.release(Some(old)).is_err());
+        controller.shutdown();
+    }
+
+    /// Presses a release button and returns the result.
+    fn press_release(controller: &Controller, retry: Option<u32>) -> State {
+        controller.release(retry).unwrap();
+        wait_for(controller, Phase::Idle);
+        controller.state()
+    }
+
+    #[test]
+    fn a_manual_release_that_never_connected_can_be_repeated() {
+        let (config, _) = setup("asleep", Mode::FakeAsleep(1));
+        let controller = Controller::new(config).unwrap();
+        let failed = press_release(&controller, None);
+        assert_eq!(failed.release_ok, Some(false));
+        let awake = press_release(&controller, Some(failed.generation));
+        assert_eq!(awake.release_ok, Some(true), "{:?}", awake.message);
+    }
+
+    #[test]
+    fn every_release_button_repeats_the_pending_release_not_a_new_selection() {
+        let (config, _) = setup("asleep-other", Mode::FakeAsleep(2));
+        let controller = Controller::new(config).unwrap();
+        let store = controller.store().unwrap();
+        store.save_devices(Some("First bike"), None).unwrap();
+        let failed = press_release(&controller, None);
+        store.save_devices(Some("Other bike"), None).unwrap();
+        let failed = press_release(&controller, Some(failed.generation));
+        assert_eq!(
+            failed.message.as_deref(),
+            Some("not released: no FTMS device matching 'First bike'")
+        );
+        // The buttons on Devices and beside an interrupted ride name no release.
+        assert_eq!(press_release(&controller, None).release_ok, Some(true));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_manual_retry_scans_for_the_same_bike_when_the_system_forgot_it() {
+        let easy = ride_easy(Control::Erg, 50);
+        let mut fake = Fake::default();
+        fake.forgotten = true;
+        assert!(retry_original(&mut fake, &easy).await.unwrap());
+        assert_eq!((fake.release_attempts, fake.reconnects), (1, 1));
+        assert!(released(&fake));
+        // Nothing found, and even the disconnect hangs: still over within 30 s.
+        let mut fake = Fake::default();
+        fake.release_delay = Duration::from_secs(60);
+        fake.disconnect_delay = Duration::from_secs(5);
+        let start = tokio::time::Instant::now();
+        assert!(!retry_original(&mut fake, &easy).await.unwrap());
+        assert!(start.elapsed() < SHUTDOWN_LIMIT, "{:?}", start.elapsed());
+        assert_eq!((fake.commands.len(), fake.disconnects), (0, 1));
+    }
+
+    #[test]
+    fn a_grade_only_trainer_is_released_without_a_power_target() {
+        let (config, _) = setup("release-sim", Mode::FakeSim);
+        let controller = Controller::new(config).unwrap();
+        let state = press_release(&controller, None);
+        assert_eq!(state.release_ok, Some(true), "{:?}", state.message);
+        // A repeat would send the same.
+        let easy = lock_shared(&controller.shared).easy.clone();
+        assert!(
+            matches!(easy.as_slice(), [Command::Simulation { grade_pct, .. }] if *grade_pct == 0.0)
+        );
+    }
+
+    #[test]
+    fn stale_hud_actions_do_not_reach_a_new_ride_even_before_recording() {
+        let (config, _) = setup("stale-hud", Mode::Fake);
+        let controller = Controller::new(config).unwrap();
+        let (tx, mut rx) = unbounded_channel();
+        {
+            let mut s = lock_shared(&controller.shared);
+            s.state.generation = 2;
+            s.state.phase = Phase::Connecting;
+            s.inputs = Some(tx);
+        }
+        assert!(controller.stop_ride(1, true).is_err());
+        assert!(controller.stop_ride(2, false).is_err());
+        assert!(rx.try_recv().is_err());
+        lock_shared(&controller.shared).state.phase = Phase::Riding;
+        assert!(controller.stop_ride(1, false).is_err());
+        assert!(controller.stop_ride(2, true).is_err());
+        assert!(controller.pause(1, true).is_err());
+        assert!(rx.try_recv().is_err());
+        controller.pause(2, true).unwrap();
+        controller.stop_ride(2, false).unwrap();
+        assert!(matches!(rx.try_recv(), Ok(Input::Pause(true))));
+        assert!(matches!(rx.try_recv(), Ok(Input::Shutdown(_))));
+        let mut s = lock_shared(&controller.shared);
+        s.state.phase = Phase::Finished;
+        s.state.release_ok = Some(false);
+        drop(s);
+        assert!(controller.release(Some(1)).is_err());
+        controller.dismiss(1, false);
+        assert_eq!(controller.state().phase, Phase::Finished);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn release_retry_publishes_only_the_final_result_in_the_bike_report() {
+        let (config, id) = setup("retry-report", Mode::Fake);
+        let mut fake = Fake::default().at(5.0, Step::Drop);
+        let (_, state) = ride(&config, id, &mut fake, &[(10.2, Input::Quit)]).await;
+        assert_eq!(state.release_ok, Some(true));
+        assert!(state.warning.is_none());
+        let summary = Store::open(&config.database)
+            .unwrap()
+            .report(state.session_id.unwrap())
+            .unwrap()
+            .bike_report
+            .unwrap();
+        assert!(summary.contains("Retrying release"));
+        assert!(summary.ends_with("Release: confirmed\n"));
+        assert!(!summary.contains("unconfirmed"));
+    }
+
+    #[test]
     fn one_ride_at_a_time_and_shutdown_releases() {
         let (config, id) = setup("thread", Mode::Fake);
         let controller = Controller::new(config.clone()).unwrap();
         controller.start(id, ControlMode::Grade).unwrap();
         assert!(controller.start(id, ControlMode::Grade).is_err());
-        assert!(controller.release().is_err());
+        assert!(controller.release(None).is_err());
         wait_for(&controller, Phase::Riding);
         // A second app or the CLI cannot take the trainer.
         let other = Controller::new(config.clone()).unwrap();
@@ -2298,11 +2787,229 @@ mod tests {
         assert_eq!(state.release_ok, Some(true));
         // The lock is free again, and stopping twice does no harm.
         controller.stop();
-        controller.dismiss();
+        controller.dismiss(controller.state().generation, false);
         assert_eq!(controller.state().phase, Phase::Idle);
-        controller.release().unwrap();
+        controller.release(None).unwrap();
         wait_for(&controller, Phase::Idle);
         assert_eq!(controller.state().release_ok, Some(true));
+    }
+
+    fn riding_controller(name: &str) -> (Config, Arc<Controller>) {
+        let (config, id) = setup(name, Mode::Fake);
+        let controller = Arc::new(Controller::new(config.clone()).unwrap());
+        assert!(controller.ask_quit(), "nothing runs, so nothing to ask");
+        controller.start(id, ControlMode::Grade).unwrap();
+        wait_for(&controller, Phase::Riding);
+        (config, controller)
+    }
+
+    fn wait_seconds(controller: &Controller, elapsed_s: u32) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while controller.state().elapsed_s < elapsed_s {
+            assert!(Instant::now() < deadline, "the ride stands still");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// As if nobody pressed quit again for the whole `ANSWER_LIMIT`.
+    fn time_is_up(controller: &Controller, ask: u32) {
+        lock_shared(&controller.shared).quit_pressed = None;
+        assert_eq!(controller.unanswered(ask, Instant::now()), None);
+    }
+
+    #[test]
+    fn hud_polls_do_not_end_the_ride_or_consume_handlebar_presses() {
+        let (_, controller) = riding_controller("hud");
+        lock_shared(&controller.shared).state.pad.push(PadPress {
+            seq: 1,
+            action: "nextOption",
+        });
+        for open in [false, true, true, false] {
+            let state = crate::window_state(&controller, open);
+            assert_eq!(state.hud, open);
+            assert_eq!(state.phase, Phase::Riding);
+            assert_eq!(state.pad[0].seq, 1);
+            assert!(state.quit_ask.is_none());
+        }
+        wait_seconds(&controller, 2);
+        controller.shutdown();
+        assert_eq!(controller.state().release_ok, Some(true));
+    }
+
+    #[test]
+    fn a_quit_during_a_ride_asks_and_keep_riding_changes_nothing() {
+        let (_, controller) = riding_controller("quit-ask");
+        assert!(!controller.ask_quit());
+        // Held down before the page answers: still the same question.
+        assert!(!controller.ask_quit());
+        assert_eq!(controller.state().quit_ask, Some(1));
+        assert!(controller.unanswered(1, Instant::now()).is_some());
+        controller.quit_seen(1);
+        // The page is there, so time and more presses never stop the ride.
+        time_is_up(&controller, 1);
+        for ask in 2..5 {
+            assert!(!controller.ask_quit());
+            assert_eq!(controller.state().quit_ask, Some(ask));
+            controller.quit_seen(ask);
+            time_is_up(&controller, ask);
+        }
+        let asked_at = controller.state().elapsed_s;
+        wait_seconds(&controller, asked_at + 2);
+        controller.cancel_quit();
+        time_is_up(&controller, 4);
+        let state = controller.state();
+        assert_eq!((state.phase, state.quit_ask), (Phase::Riding, None));
+        controller.shutdown();
+    }
+
+    #[test]
+    fn stop_and_quit_saves_every_second_and_releases() {
+        let (config, controller) = riding_controller("quit-confirm");
+        wait_seconds(&controller, 3);
+        controller.ask_quit();
+        controller.quit_seen(1);
+        controller.quit().unwrap();
+        let state = controller.state();
+        assert_eq!(
+            (state.phase, state.release_ok, state.quit_ask),
+            (Phase::Finished, Some(true), None)
+        );
+        assert!(controller.ask_quit(), "the ride is over");
+        let db = rusqlite::Connection::open(&config.database).unwrap();
+        let (samples, first, last): (u32, u32, u32) = db
+            .query_row(
+                "SELECT count(*), min(elapsed_s), max(elapsed_s) FROM session_samples
+                 WHERE session_id = ?",
+                [state.session_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        // One sample a second, without a gap, up to the last second ridden.
+        assert_eq!(
+            (samples, first, last),
+            (state.elapsed_s, 0, state.elapsed_s - 1)
+        );
+        let store = controller.store().unwrap();
+        assert!(!store.history().unwrap()[0].recording);
+    }
+
+    #[test]
+    fn a_page_that_never_shows_the_question_cannot_trap_the_rider() {
+        let (_, controller) = riding_controller("quit-dead-page");
+        controller.ask_quit();
+        controller.quit_seen(1);
+        // It died after the first question.
+        controller.ask_quit();
+        // A press within the limit gives the page more time.
+        assert!(controller.unanswered(2, Instant::now()).is_some());
+        assert_eq!(controller.state().phase, Phase::Riding);
+        time_is_up(&controller, 2);
+        wait_for(&controller, Phase::Finished);
+        assert_eq!(controller.state().release_ok, Some(true));
+        assert!(controller.ask_quit());
+    }
+
+    #[test]
+    fn pressing_quit_again_and_again_on_a_dead_page_does_not_put_off_the_release() {
+        let (_, controller) = riding_controller("quit-pressed-on");
+        let asked = Instant::now();
+        while !controller.ask_quit() {
+            assert!(asked.elapsed() < ANSWER_LIMIT * 3, "never released");
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        assert!(asked.elapsed() > ANSWER_LIMIT, "the presses gave no grace");
+        let state = controller.state();
+        assert_eq!(
+            (state.phase, state.release_ok),
+            (Phase::Finished, Some(true))
+        );
+    }
+
+    #[test]
+    fn a_ride_that_cannot_be_finished_in_the_database_keeps_the_app_open_once() {
+        let (config, controller) = riding_controller("quit-not-saved");
+        rusqlite::Connection::open(&config.database)
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER full BEFORE UPDATE OF status ON sessions
+                 BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+            )
+            .unwrap();
+        let error = controller.quit().unwrap_err().to_string();
+        assert!(error.starts_with("Not everything was saved"), "{error}");
+        let state = controller.state();
+        assert_eq!(
+            state.warning.as_deref(),
+            Some("The ride may not be fully saved.")
+        );
+        assert!(state.message.unwrap().contains("disk full"));
+        assert_eq!(state.release_ok, Some(true));
+        controller.quit().unwrap();
+    }
+
+    #[test]
+    fn a_failed_release_or_save_keeps_the_app_open_once() {
+        let unsaved = || Some("not saved".to_string());
+        for (release_ok, warning, says) in [
+            (false, None, "The trainer was not released, so"),
+            // The heavy pedals come first.
+            (false, unsaved(), "The trainer was not released, so"),
+            (true, unsaved(), "Not everything was saved"),
+        ] {
+            let (config, _) = setup("quit-failed", Mode::Fake);
+            let controller = Arc::new(Controller::new(config).unwrap());
+            lock_shared(&controller.shared).state.phase = Phase::Reconnecting;
+            assert!(!controller.ask_quit());
+            let shared = controller.shared.clone();
+            let ride = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                let state = &mut lock_shared(&shared).state;
+                state.session_id = Some(1);
+                state.release_ok = Some(release_ok);
+                state.warning = warning;
+                state.phase = Phase::Finished;
+            });
+            let error = controller.quit().unwrap_err().to_string();
+            assert!(error.starts_with(says), "{error}");
+            ride.join().unwrap();
+            assert_eq!(controller.state().phase, Phase::Finished);
+            assert!(controller.ask_quit(), "the next quit exits");
+            controller.quit().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_job_that_outlasts_stop_and_quit_lets_the_next_quit_through() {
+        let (config, _) = setup("quit-stuck", Mode::Fake);
+        let controller = Arc::new(Controller::new(config).unwrap());
+        lock_shared(&controller.shared).state = State {
+            phase: Phase::Working,
+            ..State::default()
+        };
+        assert!(!controller.ask_quit(), "a scan or release asks too");
+        let error =
+            Controller::quit_result(&mut lock_shared(&controller.shared).state).unwrap_err();
+        assert!(error.to_string().starts_with("The Bluetooth job"));
+        assert!(!error.to_string().contains("heavy"));
+        assert!(controller.ask_quit());
+        controller.quit().unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_is_kept_awake_only_during_the_ride() {
+        use windows_sys::Win32::System::Power::*;
+        let awake = Awake::new();
+        // Setting the state returns the one before.
+        let during = unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+        assert_eq!(
+            during,
+            ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+        );
+        drop(Awake::new());
+        drop(awake);
+        let after = unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+        assert_eq!(after, ES_CONTINUOUS);
     }
 
     #[test]
@@ -2345,7 +3052,7 @@ mod tests {
         let held = lock(&config.database.with_extension("lock")).unwrap();
         let controller = Controller::new(config).unwrap();
         assert!(controller.start(id, ControlMode::Grade).is_err());
-        assert!(controller.release().is_err());
+        assert!(controller.release(None).is_err());
         assert_eq!(controller.state().phase, Phase::Idle);
         drop(held);
     }
