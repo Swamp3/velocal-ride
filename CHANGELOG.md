@@ -13,6 +13,9 @@ Known issues where relevant. No version has been released yet.
   heavy pedals and offers another attempt. Wayland may ignore always-on-top.
 - Windows and Linux stay awake during a ride, as macOS did.
 - `TRAINER=fake-asleep` simulates a trainer that the first manual release cannot find.
+- Device report: a text file about a trainer that does not work, with an optional control
+  test. The Windows test ZIP has `device-report.cmd` for it, the Linux one
+  `velocal-trainer`. From source, run `make device-report`.
 
 ### Changed
 
@@ -46,6 +49,7 @@ Known issues where relevant. No version has been released yet.
 
 - The HUD, quit question and release retry were tested with a simulated trainer only, on
   macOS and in a virtual Linux desktop. They have not been tried on Windows.
+- The device report was tested with a simulated trainer only, not over Bluetooth.
 
 ## [0.1.0-alpha.1] - 2026-12-18
 

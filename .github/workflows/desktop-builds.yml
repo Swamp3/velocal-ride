@@ -112,22 +112,28 @@ jobs:
               ;;
             windows-*)
               pnpm --dir app tauri build --ci --no-bundle -- --locked
+              # Static, so the tool also starts on a PC without the Visual C++ runtime.
+              RUSTFLAGS='-C target-feature=+crt-static' cargo build --release --locked -p velocal-trainer
               python - <<'PYCODE'
           from pathlib import Path
 
-          image = Path("target/release/velocal-trainer-app.exe").read_bytes()
-          pe_offset = int.from_bytes(image[0x3c:0x40], "little")
-          assert image[:2] == b"MZ" and image[pe_offset:pe_offset + 4] == b"PE\0\0"
-          machine = int.from_bytes(image[pe_offset + 4:pe_offset + 6], "little")
-          print(f"PE architecture: 0x{machine:04x}")
-          assert machine == 0x8664, "Expected a Windows AMD64 executable"
+          for name in ("velocal-trainer-app.exe", "velocal-trainer.exe"):
+              image = Path("target/release", name).read_bytes()
+              pe_offset = int.from_bytes(image[0x3c:0x40], "little")
+              assert image[:2] == b"MZ" and image[pe_offset:pe_offset + 4] == b"PE\0\0"
+              machine = int.from_bytes(image[pe_offset + 4:pe_offset + 6], "little")
+              print(f"{name} PE architecture: 0x{machine:04x}")
+              assert machine == 0x8664, "Expected a Windows AMD64 executable"
           PYCODE
               ;;
             linux-*)
               pnpm --dir app tauri build --ci --no-bundle -- --locked
-              test -x target/release/velocal-trainer-app
-              machine="$(readelf -h target/release/velocal-trainer-app | grep -F 'Advanced Micro Devices X86-64')"
-              echo "$machine"
+              cargo build --release --locked -p velocal-trainer
+              for binary in target/release/velocal-trainer-app target/release/velocal-trainer; do
+                test -x "$binary"
+                machine="$(readelf -h "$binary" | grep -F 'Advanced Micro Devices X86-64')"
+                echo "$binary $machine"
+              done
               ;;
             *) exit 1 ;;
           esac

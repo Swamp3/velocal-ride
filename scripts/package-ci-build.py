@@ -32,9 +32,14 @@ def main():
         subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, bundle], check=True)
     elif platform in {"linux-x64", "windows-x64"}:
         suffix = ".exe" if platform == "windows-x64" else ""
-        binary = Path(f"target/release/velocal-trainer-app{suffix}")
         with zipfile.ZipFile(bundle, "x", zipfile.ZIP_DEFLATED) as archive:
-            archive.write(binary, binary.name)
+            # The app and the command line tool that writes the device report.
+            for name in (f"velocal-trainer-app{suffix}", f"velocal-trainer{suffix}"):
+                archive.write(Path("target/release", name), name)
+            if platform == "windows-x64":
+                # cmd.exe needs CRLF, whatever the checkout has.
+                lines = Path("scripts/device-report.cmd").read_bytes().splitlines()
+                archive.writestr("device-report.cmd", b"".join(line + b"\r\n" for line in lines))
             for note in notes:
                 archive.write(note)
     else:

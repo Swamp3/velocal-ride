@@ -133,6 +133,18 @@ reproducing a problem. Look for connection, pause, recovery and release events.
 Copy only after reviewing the timestamps. Clear log removes events without
 deleting ride history. See [private reporting](SECURITY.md) for sensitive issues.
 
+If your trainer sends no data, shows wrong values or ignores the app, write a device report:
+
+- **Windows ZIP:** extract the whole ZIP, then double-click `device-report.cmd`.
+- **Linux ZIP:** extract it and run `./velocal-trainer report` in a terminal there.
+- **From source:** run `make device-report`.
+
+Follow the text on screen. You get one text file with the model, services and raw values
+of the trainer you pick. An optional control test changes the resistance slightly, only
+after you type `yes`. Read the file, then attach it to a
+[bug report](.github/ISSUE_TEMPLATE/bug.md). The report has not been tested on real
+hardware yet.
+
 ## Support Velocal Ride
 
 If you enjoy the app, you can [buy me a coffee](https://buymeacoffee.com/timoa).
