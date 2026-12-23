@@ -48,15 +48,18 @@ running copy first and run the following command.
 
 ## Run from source
 
-Install Git, GNU Make (the command must be `make`), Rust 1.93 via rustup,
-Node.js 24 and pnpm 12.28.0 (`npm install --global pnpm@12.28.0`).
-Use a native desktop terminal and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
-for your OS.
+You do not need build tools to open a prebuilt app. These steps are for
+people who want to compile Velocal Ride from a source checkout.
+
+Install Git, Rust 1.93 via rustup, Node.js 24, and pnpm 12.28.0
+(`npm install --global pnpm@12.28.0`). Install GNU Make only if you use the
+`make` commands below. Use a native desktop terminal and the
+[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
 
 | Desktop | Additional setup |
 | --- | --- |
 | macOS | Install Xcode Command Line Tools with `xcode-select --install`. Allow Bluetooth when prompted. |
-| Windows x64 | Use the MSVC Rust toolchain, Visual Studio Build Tools with **Desktop development with C++**, Windows SDK, CMake and Edge WebView2 Runtime. Install GNU Make, e.g. `choco install make` if you use Chocolatey. Reopen PowerShell and check `make --version`. Build in Windows, outside WSL. |
+| Windows x64 | Use the MSVC Rust toolchain, Visual Studio Build Tools with **Desktop development with C++**, Windows SDK, CMake and Edge WebView2 Runtime. Build in Windows, outside WSL. |
 | Linux | Use a graphical session with WebKitGTK 4.1 and D-Bus development files. Enable BlueZ for Bluetooth. Zenity handles local road file selection. |
 
 On Ubuntu 24.04, install the native dependencies with
@@ -65,16 +68,19 @@ On Ubuntu 24.04, install the native dependencies with
 sudo apt install build-essential pkg-config cmake libwebkit2gtk-4.1-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libxdo-dev bluez zenity xdg-utils
 ```
 
-From the checked-out repository root, run
+**Windows without Make:** From PowerShell in the repository root, run
+`.\scripts\start-windows.cmd --build` to build and open the full app. After
+that, double-click `scripts/start-windows.cmd` or run it without `--build` to
+open the existing executable. It never builds unless you pass `--build`.
 
-```sh
-make app
-```
+**macOS, Linux, or Windows with Make:** From the repository root, run
+`make app` to build and open the full app, or `make run` to open an existing
+build without recompiling. The first build downloads dependencies. Keep the
+terminal open until the app exits on Windows and Linux.
 
-The first build downloads dependencies. macOS opens the app bundle. Windows
-and Linux launch the release executable directly. Keep the terminal open
-until the app exits. To try the app without Bluetooth first, use `make app-fake`.
-Demo rides use a separate database. See the [desktop test plan](docs/DESKTOP-TEST.md).
+The full app also has an optional simulation mode: `make app-fake` builds and
+runs it without Bluetooth, and `make run-demo` uses the existing build.
+Simulated rides use a separate database. See the [desktop test plan](docs/DESKTOP-TEST.md).
 
 | Command | Result |
 | --- | --- |
