@@ -1,3 +1,4 @@
+mod report;
 mod ride;
 
 use anyhow::{Context, Result, bail};
@@ -19,6 +20,7 @@ const USAGE: &str = "usage: velocal-trainer <command>
   release           set an easy resistance, for a bike left heavy
   ride <gpx> <kg>   ride a route at a rider weight of 30..=200 kg and record it
   capture <name>    log raw notifications to trainer-recordings/<name> (local only)
+  report            write a text file about a trainer that does not work
   fit-info <file>   summarise a FIT file
 Set TRAINER to part of the device name (default: KICKR BIKE).
 TRAINER=fake rides without a bike or Bluetooth.";
@@ -74,6 +76,7 @@ async fn main() -> Result<()> {
         }
         ["ride", gpx, rider_kg] => ride::command(gpx, rider_kg).await?,
         ["capture", path] => capture(path).await?,
+        ["report"] => report::command().await?,
         ["fit-info", path] => println!("{}", store::describe(path)?),
         _ => println!("{USAGE}"),
     }
@@ -123,6 +126,18 @@ async fn info() -> Result<()> {
     trainer.disconnect().await
 }
 
+/// A new file that only this user can read.
+fn create_private(path: &std::path::Path) -> Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    Ok(options.open(path)?)
+}
+
 /// Logs "seconds uuid hex" per notification. Never takes control of the trainer.
 async fn capture(name: &str) -> Result<()> {
     use std::path::{Component, Path};
@@ -152,14 +167,7 @@ async fn capture(name: &str) -> Result<()> {
         bail!("trainer-recordings must be a local directory, not a file or symlink");
     }
     let path = directory.join(name);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(&path)?;
+    let mut file = create_private(&path)?;
     let path = path.display();
     let mut trainer = connect().await?;
     for uuid in trainer.subscribe_all().await {

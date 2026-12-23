@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-const fn uuid16(short: u16) -> Uuid {
+pub const fn uuid16(short: u16) -> Uuid {
     Uuid::from_u128(0x0000_0000_0000_1000_8000_0080_5f9b_34fb | ((short as u128) << 96))
 }
 

@@ -11,3 +11,6 @@ ride-core = { path = "../core" }
 store = { path = "../store" }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "signal", "sync"] }
 trainer = { path = "../trainer" }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["test-util"] }

@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import io
 import runpy
@@ -10,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import urllib.error
+import zipfile
 
 spec = importlib.util.spec_from_file_location("stage_release", Path(__file__).with_name("stage-release.py"))
 stage_release = importlib.util.module_from_spec(spec)
@@ -31,6 +33,53 @@ class ReleaseMetadataTest(unittest.TestCase):
                 with patch("sys.stdout", new_callable=io.StringIO) as stdout:
                     runpy.run_path(str(script), run_name="__main__")
         self.assertEqual(stdout.getvalue().strip(), TAG[1:])
+
+
+class PackageTest(unittest.TestCase):
+    NOTES = {"LICENSE", "THIRD_PARTY_NOTICES.md", "PRIVACY.md", "CHANGELOG.md"}
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(scratch.name)
+        Path("target/release").mkdir(parents=True)
+        Path("scripts").mkdir()
+        # As checked out with LF; the ZIP needs CRLF anyway.
+        Path("scripts/device-report.cmd").write_bytes(b"@echo off\npause\r\n")
+        for name in self.NOTES:
+            Path(name).write_text(name)
+
+    def package(self, platform, binaries):
+        for name in binaries:
+            path = Path("target/release", name)
+            path.write_text(name)
+            path.chmod(0o755)
+        script = Path(__file__).resolve().with_name("package-ci-build.py")
+        with patch.object(sys, "argv", [str(script), platform, TAG[1:], REV]):
+            runpy.run_path(str(script), run_name="__main__")
+        return zipfile.ZipFile(next(Path("target/ci-artifact").glob("*.zip")))
+
+    def test_windows_zip_has_the_report_tool_next_to_the_app(self):
+        binaries = {"velocal-trainer-app.exe", "velocal-trainer.exe"}
+        with self.package("windows-x64", binaries) as archive:
+            self.assertEqual(set(archive.namelist()), binaries | {"device-report.cmd"} | self.NOTES)
+            self.assertEqual(archive.read("device-report.cmd"), b"@echo off\r\npause\r\n")
+
+    def test_linux_zip_has_an_executable_report_tool(self):
+        binaries = {"velocal-trainer-app", "velocal-trainer"}
+        with self.package("linux-x64", binaries) as archive:
+            self.assertEqual(set(archive.namelist()), binaries | self.NOTES)
+            if os.name == "posix":
+                for name in binaries:
+                    self.assertTrue(archive.getinfo(name).external_attr >> 16 & 0o100, name)
+
+    def test_a_missing_report_tool_fails(self):
+        for platform, app in (("windows-x64", "velocal-trainer-app.exe"), ("linux-x64", "velocal-trainer-app")):
+            with self.subTest(platform), tempfile.TemporaryDirectory() as empty:
+                with self.assertRaises(FileNotFoundError):
+                    self.package(platform, {app})
+                Path("target/ci-artifact").rename(Path(empty, "used"))
 
 
 class ReleaseTest(unittest.TestCase):

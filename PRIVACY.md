@@ -24,6 +24,12 @@ commands are excluded from this build.
 - The development-only `make capture` command records raw trainer notifications
   to the local, Git-ignored `trainer-recordings/` directory. It does not upload
   them. Delete the files separately when you no longer need them.
+- The device report (`device-report.cmd`, `velocal-trainer report` or
+  `make device-report`) writes `velocal-device-report-<time>.txt` to the current folder
+  and sends nothing. It holds the trainer's model, firmware, services and raw values,
+  including power, cadence and any heart rate the trainer passes on. It omits the serial
+  number, Bluetooth address, the ID in the device name and other devices. Maker-specific
+  raw values can hold more, so read the file before sharing it.
 - The private calendar URL and Esri key are optional and stored without database
   encryption. Anyone who can read the file may be able to use them. Use a dedicated
   training calendar and a restricted provider key, or leave these features unset.

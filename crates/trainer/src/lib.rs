@@ -24,7 +24,7 @@ use std::io::{Write, stderr};
 use std::pin::Pin;
 use std::time::Duration;
 use tokio::time::{Instant, sleep, timeout};
-use uuid::Uuid;
+pub use uuid::Uuid;
 
 const SCAN_TIME: Duration = Duration::from_secs(10);
 /// Limit for every operation on a connected trainer: a dead link must not hang.
@@ -125,6 +125,8 @@ pub struct Found {
     pub trainer: bool,
     /// Offers the Heart Rate service.
     pub heart_rate: bool,
+    /// Every advertised service.
+    pub services: Vec<Uuid>,
 }
 
 /// Create once and reuse: on macOS every adapter keeps a thread until exit.
@@ -141,7 +143,16 @@ pub async fn adapter() -> Result<Adapter> {
 /// Scans for trainers and heart rate straps. Stops early once a device name
 /// contains `wanted`.
 pub async fn scan(adapter: &Adapter, wanted: Option<&str>) -> Result<Vec<Found>> {
-    scan_until(adapter, |f| wanted.is_some_and(|w| f.name.contains(w))).await
+    let offers = |f: &Found| f.trainer || f.heart_rate;
+    let wanted = |f: &Found| offers(f) && wanted.is_some_and(|w| f.name.contains(w));
+    let mut found = scan_until(adapter, wanted).await?;
+    found.retain(offers);
+    Ok(found)
+}
+
+/// Every device in range, also those that offer neither service. For the device report.
+pub async fn scan_all(adapter: &Adapter) -> Result<Vec<Found>> {
+    scan_until(adapter, |_| false).await
 }
 
 async fn scan_until(adapter: &Adapter, matches: impl Fn(&Found) -> bool) -> Result<Vec<Found>> {
@@ -166,15 +177,14 @@ async fn collect_scan(adapter: &Adapter, matches: impl Fn(&Found) -> bool) -> Re
                 props.services.contains(&service) || props.service_data.contains_key(&service)
             };
             let (trainer, heart_rate) = (offers(ftms::SERVICE), offers(hr::SERVICE));
-            if trainer || heart_rate {
-                let name = props.local_name.unwrap_or_else(|| "(unnamed)".into());
-                found.push(Found {
-                    name,
-                    peripheral,
-                    trainer,
-                    heart_rate,
-                });
-            }
+            let name = props.local_name.unwrap_or_else(|| "(unnamed)".into());
+            found.push(Found {
+                name,
+                peripheral,
+                trainer,
+                heart_rate,
+                services: props.services,
+            });
         }
         if found.iter().any(&matches) {
             break;
@@ -325,6 +335,12 @@ impl Ftms {
             }
         }
         subscribed
+    }
+
+    pub async fn connected(&self) -> bool {
+        limited("connection check", self.peripheral.is_connected())
+            .await
+            .unwrap_or(false)
     }
 
     pub async fn next_raw(&mut self) -> Result<ValueNotification> {

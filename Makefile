@@ -20,7 +20,7 @@ else
   LAUNCH := "$(APP_BIN)"
 endif
 
-.PHONY: help build scan info monitor erg sim release ride capture test check live live-big frontend bundle app app-fake
+.PHONY: help build scan info monitor erg sim release ride capture device-report test check live live-big frontend bundle app app-fake
 
 help:
 	@echo "make scan           list trainers"
@@ -32,6 +32,7 @@ help:
 	@echo "make release        easy resistance, if left heavy"
 	@echo "make ride GPX=route.gpx KG=75   ride a route, Enter pauses, Ctrl-C stops"
 	@echo "make capture        log raw trainer data to trainer-recordings/ (local only)"
+	@echo "make device-report  write a text file about a trainer that does not work"
 	@echo "make bike-report    print the latest real ride summary locally"
 	@echo "make run            open the existing desktop app without rebuilding"
 	@echo "make run-demo       launch the existing desktop app without Bluetooth"
@@ -61,6 +62,9 @@ sim: build
 
 capture: build
 	@$(BIN) capture capture-$(shell date +%Y%m%d-%H%M%S).log
+
+device-report: build
+	@$(BIN) report
 
 ride: build
 	@$(BIN) ride "$(GPX)" "$(KG)"
