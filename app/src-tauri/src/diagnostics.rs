@@ -42,6 +42,7 @@ pub enum Event {
     RecordingFailed,
     RecordingRecovered,
     Releasing,
+    ReleaseRetry,
     ReleaseConfirmed,
     ReleaseUnconfirmed,
     ManualRelease,
@@ -67,6 +68,7 @@ fn category(report: &Report) -> Option<Event> {
         Report::NotSaved(_) => Event::RecordingFailed,
         Report::Saved => Event::RecordingRecovered,
         Report::Releasing => Event::Releasing,
+        Report::ReleaseRetry => Event::ReleaseRetry,
         Report::Released { ok: true } => Event::ReleaseConfirmed,
         Report::Released { ok: false } => Event::ReleaseUnconfirmed,
         Report::Sampled { .. }
@@ -143,6 +145,7 @@ fn access(path: &Path, action: Action) -> io::Result<String> {
     }
     let lock = File::options()
         .create(true)
+        .read(true) // Windows locks no file that is open only for append.
         .append(true)
         .open(path.with_extension("lock"))?;
     lock.lock()?;

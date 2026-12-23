@@ -158,6 +158,7 @@ impl Check {
             Report::LinkLost(_) => "Link lost",
             Report::ReconnectFailed(_) => "Reconnect failed",
             Report::Reconnected => "Reconnected",
+            Report::ReleaseRetry => "Retrying release",
             Report::Finished => "Route or workout finished",
             Report::NotSaved(_) => "Sample save delayed",
             Report::Saved => "Samples saved",

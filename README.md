@@ -96,7 +96,8 @@ to test the new checkout. See [build details](CONTRIBUTING.md#build-and-test).
    add a road region in **Maps**, then choose a start, destination or loop distance.
 4. Choose grade simulation or a workout. Starting a real ride can change pedal
    resistance. **Stop** ends the ride and requests an easy setting before release.
-   Use **Release resistance** if the pedals remain heavy.
+   Use **Release resistance** if the pedals remain heavy. **HUD** opens a small
+   window with live numbers above other apps; hiding it keeps the ride going.
 5. Open **Bike report** after stopping or in **History** to review gear changes,
    30-second averages and release status. For the [flat-road test](docs/KICKR-TEST.md),
    `make bike-report` prints the latest real ride's report without opening the app.
@@ -108,8 +109,9 @@ before configuring calendar sync, satellite imagery or sharing ride exports.
 
 | Target | Current status |
 | --- | --- |
-| macOS / Apple Silicon | Local builds and simulated rides. Real-bike checks pending for this revision. |
-| Windows and Linux | Source build targets prepared. Native launch and hardware behavior unverified. |
+| macOS / Apple Silicon | Local builds and simulated rides, including the HUD. Real-bike checks pending for this revision. |
+| Linux | Simulated rides in a virtual Ubuntu 24.04 desktop. Real desktop sessions and hardware behavior unverified. |
+| Windows | Source build target prepared. Native launch and hardware behavior unverified. |
 | Android and iOS | Outside the desktop release. |
 
 The KICKR BIKE SHIFT is the local test bike. Other FTMS trainers are unverified.
@@ -141,6 +143,15 @@ Run `make check` for offline tests and build checks. Use `make bundle` to build
 a macOS app. **`make release` changes trainer resistance.** It does not publish software.
 
 ## Not yet tested
+
+Try the HUD with your video player before riding: whether it stays above full-screen
+video depends on the system, and Wayland usually ignores always-on-top requests.
+
+If the trainer does not confirm its release at the end of a ride, the app tries once
+more on the same trainer when enough time is left. If the warning remains, stop
+pedalling and use **Release resistance**. It repeats the release on that trainer, even
+after you select another one. Dismiss the warning only once the pedals are easy.
+This has only been tested with a simulated trainer.
 
 See the [hardware and software checklist](docs/DEVELOPMENT.md#not-yet-tested)
 and [KICKR flat-road test](docs/KICKR-TEST.md). The flat test circuit

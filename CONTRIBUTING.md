@@ -40,7 +40,8 @@ make app-fake
 
 Try the demo circuit in an empty library. For manual fallback checks, use
 `TRAINER=fake-sim make app-fake` for grade-only control or
-`TRAINER=fake-drop make app-fake` for a dropped link. Keep tests offline and
+`TRAINER=fake-drop make app-fake` for a dropped link. The
+[development guide](docs/DEVELOPMENT.md#quit-and-release) lists the others. Keep tests offline and
 use generated fixtures. Never contact overpass-api.de. The ignored live tests
 are manual checks only and must stay out of CI.
 
@@ -52,6 +53,7 @@ to resistance, transitions, disconnects and shutdown. Mark untested hardware cle
 
 ## Pull requests
 
+- Open a draft while you work. The full checks on macOS, Windows and Linux start once it is ready for review.
 - Explain the rider's problem, the change and how you tested it.
 - Add a regression test for a bug and update the Unreleased changelog for user-visible changes.
 - For screen changes check keyboard use and the 800 × 600 and 1100 × 820 layouts.

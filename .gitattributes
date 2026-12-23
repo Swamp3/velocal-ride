@@ -1,3 +1,9 @@
+# The same bytes on every system: tests compare fixtures, and Git on Windows converts by default.
+* text=auto eol=lf
+*.ics -text
+# Batch labels need CRLF.
+*.cmd text eol=crlf
+
 # Omit local agent configuration and unused design studies from Git archives.
 .claude export-ignore
 .codex export-ignore

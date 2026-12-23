@@ -1133,6 +1133,13 @@ mod tests {
         dir
     }
 
+    /// Windows deletes no open file, and a store is often still open here: the folder then
+    /// stays in the system's temporary files.
+    fn clean(dir: PathBuf) {
+        let removed = fs::remove_dir_all(dir);
+        assert!(removed.is_ok() || cfg!(windows), "{removed:?}");
+    }
+
     fn sample(elapsed_s: u32, metres: f64) -> Sample {
         Sample {
             elapsed_s,
@@ -1238,7 +1245,7 @@ mod tests {
             describe(path.to_str().unwrap()).unwrap(),
             "manufacturer=development sport=cycling sub_sport=virtual_activity distance_m=152 timer_s=18 laps=1 records=20"
         );
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1257,7 +1264,7 @@ mod tests {
         assert_eq!(store.samples(id).unwrap()[1], sample(1, 8.0));
         store.export(id, &dir.join("ride.fit")).unwrap();
         assert!(store.unfinished().unwrap().is_empty());
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1282,7 +1289,7 @@ mod tests {
         assert!(!path.with_extension("fit.tmp").exists());
         // Exporting the same ride again is fine.
         store.export(id, &path).unwrap();
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     const GPX: &str = r#"<gpx><trk><trkseg>
@@ -1300,7 +1307,7 @@ mod tests {
                     scope.spawn(|| Store::open(&path).unwrap().history().unwrap());
                 }
             });
-            fs::remove_dir_all(dir).unwrap();
+            clean(dir);
         }
     }
 
@@ -1328,7 +1335,7 @@ mod tests {
         // Opening again does nothing.
         drop(store);
         assert_eq!(Store::open(&path).unwrap().history().unwrap().len(), 1);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1364,7 +1371,7 @@ mod tests {
             store.settings().unwrap().trainer_name.as_deref(),
             Some("KICKR")
         );
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1417,7 +1424,7 @@ mod tests {
             (record.position_lat, record.position_long, record.altitude),
             (i32::MAX, i32::MAX, u16::MAX) // "not present"
         );
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1445,7 +1452,7 @@ mod tests {
         );
         assert_eq!(store.workouts().unwrap().len(), 4);
         store.export(1, &dir.join("old.fit")).unwrap();
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1473,7 +1480,7 @@ mod tests {
         assert!(store.import_workout("bad.zwo", "<gpx/>").is_err());
         assert!(store.import_workout("no extension", erg).is_err());
         assert_eq!(store.workouts().unwrap().len(), 6);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1508,7 +1515,7 @@ mod tests {
         assert_eq!(store.import_workout("mine.zwo", text).unwrap(), 1);
         drop(store);
         assert_eq!(listed(&Store::open(&path).unwrap()).len(), 4);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1536,7 +1543,7 @@ mod tests {
         assert_eq!(names.len(), 5);
         assert!(names.contains(&"mine".into()) && names.contains(&"Endurance".into()));
         assert_eq!(store.workout(1).unwrap().seconds(), 120);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1556,7 +1563,7 @@ mod tests {
         let error = store.import_route("huge", &huge).unwrap_err();
         assert!(error.to_string().contains("20 MB"));
         assert_eq!(store.routes().unwrap().len(), 1);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1579,7 +1586,7 @@ mod tests {
         assert_eq!(settings.profile, heavy);
         assert_eq!(settings.trainer_name.as_deref(), Some("KICKR"));
         assert_eq!(settings.hr_name, None);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1607,7 +1614,7 @@ mod tests {
         store.save_services("", "").unwrap();
         let settings = store.settings().unwrap();
         assert_eq!((settings.esri_key, settings.contact.as_str()), (None, ""));
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1656,7 +1663,7 @@ mod tests {
         assert_eq!(store.settings().unwrap().home, Some(kept));
         store.save_home(None).unwrap();
         assert_eq!(store.settings().unwrap().home, None);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1685,7 +1692,7 @@ mod tests {
             }))
             .unwrap();
         assert!(store.settings().unwrap().home.is_some());
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1714,7 +1721,7 @@ mod tests {
             ("old", "")
         );
         assert_eq!((history[0].seconds, history[0].avg_power_w), (1, 150.0));
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1747,7 +1754,7 @@ mod tests {
         );
         // Samples are counted once, whatever the workouts.
         assert_eq!(of(with_two).seconds, 5);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1787,7 +1794,7 @@ mod tests {
         );
         let s = mesgdef::Session::from(of(typedef::MesgNum::SESSION).next().unwrap());
         assert_eq!((s.num_laps, s.total_timer_time), (5, 19_000));
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1832,7 +1839,7 @@ mod tests {
             .query_row("SELECT gpx FROM routes WHERE id = ?1", [id], |r| r.get(0))
             .unwrap();
         assert!(gpx.contains(OSM_NOTICE) && gpx.contains("mapterhorn.com/attribution"));
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1873,7 +1880,7 @@ mod tests {
                 (first, "Free ride 2026-12-15 09:05".to_string())
             ]
         );
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1892,7 +1899,7 @@ mod tests {
             .map(|r| r.name)
             .collect();
         assert_eq!(names, ["C", "A", "B"]);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -1944,7 +1951,7 @@ mod tests {
             (of(1).as_str(), of(2).as_str()),
             ("Free ride 2026-12-13 00:10", "Free ride 2026-12-12")
         );
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     fn fixture() -> Feed {
@@ -1997,7 +2004,7 @@ mod tests {
             (88.0, false)
         );
         assert_eq!(store.calendar_url().unwrap(), None);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -2044,7 +2051,7 @@ mod tests {
                 (1, "free_ride".to_string(), 2, Some(200))
             ]
         );
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -2102,7 +2109,7 @@ mod tests {
         );
         assert_eq!(store.keep_free_ride(gone_ride).unwrap(), None);
         assert_eq!(kinds(&store).len(), 2);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -2178,7 +2185,7 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert_eq!(store.workouts().unwrap().len(), 7);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -2237,7 +2244,7 @@ mod tests {
         assert!(store.set_planned(9999, "done").is_err());
         store.apply_calendar(&Feed::default(), 6).unwrap();
         assert_eq!(of(&store, sweet).unwrap().2, "skipped");
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -2278,7 +2285,7 @@ mod tests {
         let left = entries(&store);
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].2, "done");
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -2325,7 +2332,7 @@ mod tests {
                 .all(|p| p.status == "done" && p.session_id == Some(ride))
         );
         assert_eq!(store.today().unwrap().len(), 10);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -2344,7 +2351,7 @@ mod tests {
             store.calendar_failed("host answered 404").unwrap(),
             "Calendar not refreshed: host answered 404. Showing the plan read 5 Dec 07:10."
         );
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -2372,7 +2379,7 @@ mod tests {
         assert_eq!((history[0].id, history[0].seconds), (id, 20));
         assert_eq!(history[0].distance_m, 152.0);
         assert_eq!(history[0].avg_power_w, 200.0);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -2448,7 +2455,7 @@ mod tests {
         assert_eq!(older.ftp_w, 100.);
         assert_eq!(older.power_zones, [0, 0, 0, 1, 0, 0, 0]);
         assert!(store.report(old).unwrap().estimated_zones);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -2464,7 +2471,7 @@ mod tests {
         let report = store.report(id).unwrap();
         assert_eq!(report.efforts, [Some(300.); 4]);
         assert_eq!(report.points.len(), 3600);
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 
     #[test]
@@ -2492,6 +2499,6 @@ mod tests {
         );
         store.mark_circuit(id).unwrap();
         assert!(store.report(id).unwrap().workouts.is_empty());
-        fs::remove_dir_all(dir).unwrap();
+        clean(dir);
     }
 }

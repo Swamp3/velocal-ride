@@ -1,27 +1,56 @@
 name: Checks
+# The full run, once work is about to be merged. Drafts wait until they are ready for review.
 on:
   pull_request:
     branches: [dev, main]
-  push:
-    branches: [dev, main]
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
 
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
+  # docs/RELEASE.md names "Desktop checks" as the required check.
   desktop:
-    name: Desktop checks
-    runs-on: macos-15
-    timeout-minutes: 45
+    if: ${{ !github.event.pull_request.draft }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Desktop checks
+            runner: macos-15
+          - name: Windows checks
+            runner: windows-2025
+          - name: Linux checks
+            runner: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.13"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
+      - name: Install GNU Make
+        if: runner.os == 'Windows'
+        run: choco install make --no-progress -y
+      - name: Install the packages listed in the README
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config cmake libwebkit2gtk-4.1-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libxdo-dev \
+            bluez zenity xdg-utils
       - name: Install build tools
         run: |
           npm install --global pnpm@12.28.0
@@ -32,7 +61,8 @@ jobs:
           cargo fetch --locked
           make check
           git diff --exit-code -- Cargo.lock app/pnpm-lock.yaml
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: runner.os == 'macOS'
         with:
           name: dependency-inventory-${{ github.sha }}
           path: target/velocal.cdx.json

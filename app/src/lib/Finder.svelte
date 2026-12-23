@@ -9,6 +9,7 @@
   let query = $state("");
   let index = $state(0);
   const results = $derived(findPages(query));
+  const mac = navigator.userAgent.includes("Mac");
 
   function open() {
     if (document.querySelector("dialog[open]")) return;
@@ -43,7 +44,7 @@
 </script>
 
 <svelte:window onkeydown={shortcut} />
-<button class="find" onclick={open} aria-keyshortcuts="Meta+k Control+k"><Glyph name="search" size={16}/> Find <kbd>⌘ K</kbd></button>
+<button class="find" onclick={open} aria-keyshortcuts="Meta+k Control+k"><Glyph name="search" size={16}/> Find <kbd>{mac ? "⌘" : "Ctrl"} K</kbd></button>
 <dialog class="modal" bind:this={dialog} aria-label="Find a page or setting">
   <div class="row">
     <input bind:this={input} role="combobox" aria-expanded="true" aria-controls="destinations"

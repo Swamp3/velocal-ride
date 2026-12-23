@@ -595,6 +595,8 @@ pub mod tests {
         let url = "https://download.geofabrik.de/europe/estonia-latest.osm.pbf";
         net.file(url, b"pbf", 7);
         let dir = std::env::temp_dir().join(format!("vt-reuse-{}", std::process::id()));
+        // Windows hands out process ids again soon.
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("estonia.osm.pbf");
         let asked = || net.asked.lock().unwrap().len();

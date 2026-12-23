@@ -6,7 +6,46 @@ Known issues where relevant. No version has been released yet.
 
 ## [Unreleased]
 
-No changes yet.
+### Added
+
+- Ride HUD: a small window with live numbers, workout target and step time above other
+  apps. Hide keeps recording. Stop asks first. After a failed release it warns about
+  heavy pedals and offers another attempt. Wayland may ignore always-on-top.
+- Windows and Linux stay awake during a ride, as macOS did.
+- `TRAINER=fake-asleep` simulates a trainer that the first manual release cannot find.
+
+### Changed
+
+- Quitting or closing the window during a ride asks first. **Stop and quit** saves the
+  ride, releases the trainer and exits in one step. If the release or a save fails, or
+  the release takes over 30 s, the app stays open and says what to do. The next quit exits.
+- If the trainer does not confirm its release at the end of a ride, the app and CLI try
+  once more on the same trainer when enough time is left. An unresolved warning survives
+  Done and device checks and blocks new rides until it is released or dismissed.
+- **Release resistance** repeats an unconfirmed release on the same trainer, whatever is
+  selected now, and searches again for a trainer that was never found.
+- **Release resistance** and `make release` send no power target to a grade-only trainer
+  and use the lowest supported watts of an ERG trainer.
+- After a command without an answer, the remaining release commands wait 1 s instead of 5 s.
+- The Windows app opens without a console window and shows startup errors in a dialog.
+- The update notice and the automatic update check wait while a release is unconfirmed.
+- Full checks run on macOS, Windows and Linux for pull requests that are ready for review.
+  Desktop builds start by hand only.
+
+### Fixed
+
+- `make bike-report` works after the app was closed.
+- Connecting a heart rate sensor on Windows no longer requires that it is already
+  connected. Checked against the Bluetooth library's source, not on a PC.
+
+### Security
+
+- GitHub Actions are pinned to commit SHAs.
+
+### Known issues
+
+- The HUD, quit question and release retry were tested with a simulated trainer only, on
+  macOS and in a virtual Linux desktop. They have not been tried on Windows.
 
 ## [0.1.0-alpha.1] - 2026-12-18
 

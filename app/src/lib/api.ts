@@ -14,6 +14,8 @@ export type Phase =
 
 export interface State {
   phase: Phase;
+  hud: boolean;
+  generation: number;
   fake: boolean;
   name_search: boolean;
   message: string | null;
@@ -74,6 +76,8 @@ export interface State {
   download: string | null;
   /** How far `download` is, 0 to 1; null when unknown. */
   download_progress: number | null;
+  /** The number of a quit waiting for the rider's answer, confirmed with `quitSeen`. */
+  quit_ask: number | null;
 }
 
 /** A handlebar button's action on the next junction: a way one to the right or to the left. */
@@ -297,6 +301,25 @@ export interface Device {
 
 export type InstalledApp = { version: string; revision: string | null };
 
+// Both windows poll independently; only App handles quit and only Ride reads the pad.
+export function pollState(update: (ride: State) => void, fail: (error: unknown) => void) {
+  let polling = false;
+  const poll = async () => {
+    if (polling) return;
+    polling = true;
+    try {
+      update(await api.state());
+    } catch (e) {
+      fail(e);
+    } finally {
+      polling = false;
+    }
+  };
+  poll();
+  const timer = setInterval(poll, 250);
+  return () => clearInterval(timer);
+}
+
 export const api = {
   installedApp: () => invoke<InstalledApp>("installed_app"),
   checkAppUpdate: () => invoke<string | null>("check_app_update"),
@@ -304,6 +327,9 @@ export const api = {
   diagnostics: () => invoke<string>("read_diagnostics"),
   clearDiagnostics: () => invoke<void>("clear_diagnostics"),
   state: () => invoke<State>("get_state"),
+  openHud: () => invoke<void>("open_hud"),
+  closeHud: () => invoke<void>("close_hud"),
+  dragHud: () => invoke<void>("drag_hud"),
   routes: () => invoke<RouteInfo[]>("routes"),
   importRoute: (name: string, gpx: string) => invoke<number>("import_route", { name, gpx }),
   /** Rust accepts only a saved free ride. */
@@ -365,9 +391,12 @@ export const api = {
     invoke<BuiltRoute>("build_route", { start, end, targetM }),
   startBuilt: (token: number, control: ControlMode, repeat: boolean) =>
     invoke<void>("start_built", { token, control, repeat }),
-  pause: (paused: boolean) => invoke<void>("set_paused", { paused }),
-  stop: () => invoke<void>("stop_ride"),
-  close: () => invoke<void>("close_ride"),
+  pause: (generation: number, paused: boolean) => invoke<void>("set_paused", { generation, paused }),
+  stop: (generation: number, cancel = false) => invoke<void>("stop_ride", { generation, cancel }),
+  quitSeen: (ask: number) => invoke<void>("quit_seen", { ask }),
+  cancelQuit: () => invoke<void>("cancel_quit"),
+  close: (generation: number, warning = false) => invoke<void>("close_ride", { generation, warning }),
+  retry: (retry: number) => invoke<void>("release_resistance", { retry }),
   release: () => invoke<void>("release_resistance"),
   quit: () => invoke<void>("quit"),
   checkTrainer: () => invoke<TrainerCheck>("check_trainer"),

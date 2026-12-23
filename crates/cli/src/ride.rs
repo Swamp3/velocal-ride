@@ -154,7 +154,7 @@ async fn record(mut trainer: impl Trainer, mut ride: Ride, log: Log<'_>) -> Resu
     let quit = sender.clone();
     tokio::spawn(async move {
         shutdown.wait().await;
-        let _ = quit.send(Input::Quit);
+        let _ = quit.send(Input::Shutdown(tokio::time::Instant::now()));
     });
     // A plain thread: a blocked read must not keep the program from exiting.
     std::thread::spawn(move || {
@@ -236,6 +236,7 @@ fn print(report: Report) -> Result<()> {
         ),
         Report::Saved => say(out, "saving again, nothing was lost"),
         Report::Sampled { .. }
+        | Report::ReleaseRetry
         | Report::Releasing
         | Report::Released { ok: true }
         | Report::Zoom(_) => {}

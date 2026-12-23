@@ -359,6 +359,8 @@ nav button[aria-current="page"] {
 }
 
 @media (min-width: 1000px) {
+  /* "Release resistance" takes two lines in the wider Linux fonts. */
+  .utilities > button { height: auto; min-height: 36px; padding: 6px 4px }
   nav .kicker { margin: 12px 12px 1px; font-size: 11px; letter-spacing: .1em }
   nav .kicker:first-child { margin-top: 0 }
   @media (max-height: 810px) {
@@ -2035,6 +2037,11 @@ input::placeholder {
   padding: clamp(24px, 4vw, 48px);
 }
 
+.ride-summary pre.error {
+  font-size: 18px;
+  line-height: 26px;
+}
+
 .ride-summary .summary {
   padding: 24px 0;
   border-block: 1px solid var(--line);
@@ -2104,3 +2111,77 @@ input::placeholder {
   .workout-row .glyph { transition: transform 160ms ease-out }
   .workout-row:hover .glyph { transform: translateX(3px) }
 }
+/* Allow the contents to shrink to the fixed grid, even with wide system fonts. */
+.hud { grid-template-columns: minmax(0, 1fr); }
+.hud dl > div, .hud .controls p { min-width: 0; }
+.hud .reading { display: inline-block; flex: none; width: max-content; transform-origin: left; }
+.hud .eased dt { max-width: 126px; }
+.hud.full > div { min-height: 0; overflow-wrap: anywhere; }
+.hud.failed > div { display: grid; grid-template-rows: auto 1fr; }
+.hud.full > [role="status"], .hud .instructions { overflow-y: auto; overflow-x: hidden; }
+
+/* Ride HUD, 440 × 280. */
+.hud {
+  position: relative; box-sizing: border-box; width: 440px; height: 280px; max-width: none; margin: 0;
+  padding: 11px; overflow: hidden;
+  display: grid; grid-template-rows: 128px 64px 48px; gap: 8px;
+  background: var(--card); border: 1px solid var(--line);
+  user-select: none; -webkit-user-select: none; cursor: default;
+}
+.hud p { margin: 0; }
+.hud dt { display: flex; align-items: center; gap: 4px; height: 18px; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: 0; text-transform: none; white-space: nowrap; }
+.hud dt .icon { flex: none; font-size: 16px; color: var(--accent); }
+.hud dt .icon-bolt { color: var(--turn); }
+.hud dt .icon-heart { color: var(--hr); }
+.hud dd { white-space: nowrap; font-weight: 680; letter-spacing: -0.02em; font-size: 52px; line-height: 46px; }
+.hud dd small { font-size: 20px; font-weight: 600; letter-spacing: 0; line-height: 0; margin-left: -4px; }
+.hud .key { display: grid; grid-template-columns: 224px 1fr; grid-template-rows: 64px 64px; column-gap: 12px; }
+.hud .main { grid-row: 1 / 3; }
+.hud .power { color: var(--power); font-size: 92px; line-height: 84px; letter-spacing: -0.03em; }
+.hud .power.long { font-size: 72px; }
+.hud .power.long small { font-size: 20px; }
+.hud .power small { color: var(--power); font-size: 28px; }
+.hud .zone-label { margin-left: auto; color: var(--text); }
+.hud .zones { height: 10px; padding: 0; margin-top: 10px; line-height: 0; }
+.hud .zones i { height: 10px; }
+.hud .long { font-size: 44px; }
+.hud .rest { display: grid; grid-template-columns: 224px 1fr; column-gap: 12px; }
+.hud.workout .rest { grid-template-columns: 90px 88px 132px 1fr; column-gap: 0; }
+.hud.workout .rest dd { font-size: 40px; }
+.hud.stale dd, .hud.stale dd small { color: var(--muted); }
+.hud.stale .zones { visibility: hidden; }
+.hud .eased dt, .hud .eased dd { color: var(--turn); }
+.hud .banner { display: flex; align-items: center; justify-content: center; gap: 12px; background: var(--raised); border-radius: 8px; font-size: 36px; line-height: 40px; font-weight: 680; letter-spacing: -0.02em; }
+.hud .banner .glyph { margin: 0; }
+.hud .banner .spinner { width: 28px; height: 28px; margin: 0; border-width: 4px; }
+.hud .banner.lost { color: var(--danger); }
+.hud .controls { display: grid; grid-template-columns: 100px 1fr 124px; gap: 8px; align-items: center; }
+.hud .controls button { height: 48px; min-width: 0; font-size: 17px; }
+.hud .controls p { text-align: center; font-weight: 600; color: var(--muted); line-height: 18px; max-height: 36px; overflow: hidden; }
+.hud .controls p.error { color: var(--danger); }
+.hud .controls small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.hud .hide { position: absolute; top: 5px; right: 5px; z-index: 1; height: 28px; padding: 0 10px; font-size: 13px; color: var(--muted); background: var(--card); }
+.hud .hide:hover { color: var(--text); }
+/* Confirm.svelte fills the window. "Keep riding" lies over Stop, so a double click cancels. */
+.hud dialog.confirm { width: 100%; max-width: none; height: 100%; max-height: none; padding: 20px 12px 12px; border: 0; border-radius: 0; box-shadow: none; flex-direction: column; }
+.hud dialog.confirm[open] { display: flex; }
+.hud dialog.confirm h2 { font-size: 30px; line-height: 36px; }
+.hud dialog.confirm p { margin: 0; font-size: 17px; line-height: 24px; }
+.hud dialog.confirm footer { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: auto; }
+.hud dialog.confirm footer button { height: 80px; padding: 0 8px; font-size: 20px; }
+/* Full-window messages: releasing, failed, over. */
+.hud.full { grid-template-rows: 1fr 56px; padding: 19px 15px 15px; }
+.hud.full .spinner { width: 28px; height: 28px; margin: 0 8px 0 0; border-width: 4px; }
+.hud.full h2 { font-size: 34px; line-height: 40px; letter-spacing: -0.02em; margin: 0 56px 8px 0; }
+.hud.full p { font-size: 18px; line-height: 24px; }
+.hud.full > button.act { height: 56px; font-size: 20px; }
+.hud.failed { background: var(--red); border-color: var(--red); color: var(--ink); }
+.hud.failed :focus-visible { outline-color: var(--ink); }
+.hud.failed .act { color: var(--text); background: var(--ink); border-color: var(--ink); font-weight: 680; }
+.hud.failed .hide { color: var(--ink); background: transparent; border-color: var(--ink); }
+/* The button on the Ride screen, left of the trainer chips. */
+.right-top { display: flex; gap: 8px; }
+.right-top .chips { align-items: center; white-space: nowrap; }
+.stage .hud-toggle { display: flex; align-items: center; gap: 4px; padding: 0 8px; }
+.stage .hud-toggle .glyph { margin: 0; }
+.stage .hud-toggle[aria-pressed="true"] { color: var(--accent); background: var(--selected); border-color: transparent; }

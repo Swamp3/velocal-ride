@@ -78,8 +78,8 @@ is historical and is not a shipped build.
 
 ## GitHub setup after authorization
 
-Set `dev` as the default. Run `checks.yml` once and select its macOS job
-**Desktop checks** as a required check. In
+Set `dev` as the default. Open a pull request that is ready for review, so `checks.yml`
+runs once, and select its macOS job **Desktop checks** as a required check. In
 Settings → Branches, create an active [protection rule for main](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches).
 Require a pull request, resolved conversations and successful required checks.
 Apply the rule to administrators, disable bypass, and leave force pushes and
@@ -92,7 +92,8 @@ signing to a reviewed revision and a maintainer-approved release job.
 
 ### Hosted builds
 
-**Desktop builds** runs on pushes to `dev` or `main` and on manual dispatch.
+**Desktop builds** runs only when started by hand on `dev` or `main`. Full checks on
+macOS, Windows and Linux run in **Checks** for pull requests that are ready for review.
 Find four downloadable artifacts at the bottom of the run's **Summary** page
 (must be signed into GitHub). Names contain the platform and full source commit.
 Each artifact contains an explicit set of deliverables and a SHA-256 manifest.
@@ -120,8 +121,8 @@ not licensed under an OSI-approved open-source license.
    The workflow rejects any tag other than `v` plus the exact application version.
 2. On GitHub, choose **Actions → Desktop builds → Run workflow**, select that
    branch, and enter the exact prerelease tag in **draft_tag**. Leaving it
-   empty builds and uploads artifacts only. This branch and the existing
-   separate **Desktop checks** workflow should be green before publication.
+   empty builds and uploads artifacts only. This run and the checks of the
+   merged pull request should be green before publication.
 3. The run builds all four architectures, then extracts and checks the Apple
    Silicon source and compares its regenerated CycloneDX inventory. This stage
    also retains a dependency license review CSV; it is not a substitute for

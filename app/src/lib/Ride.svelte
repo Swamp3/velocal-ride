@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { api, clock, km, short, type Block, type Geometry, type Junction, type State } from "./api";
+  import StopRide from "./StopRide.svelte";
   import Blocks from "./Blocks.svelte";
   import Confirm from "./Confirm.svelte";
   import { altitudeAt, between } from "./climb";
@@ -72,7 +73,7 @@
   const cursorRow = $derived(rows.find((row) => row.node === sel.cursor));
   function keys(event: KeyboardEvent) {
     // A dialog is open: the keys belong to it, and the route stays as it is.
-    if (ending || confirming || picking) return;
+    if (ending || confirming || picking || ride.quit_ask !== null) return;
     if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented ||
         event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
     const key = event.key.toLowerCase();
@@ -103,7 +104,7 @@
   let rideMap = $state<ReturnType<typeof RouteMap>>();
   const readButtons = untrack(() => buttonReader(Math.max(0, ...ride.pad.map((p) => p.seq)), readLayout()));
   $effect(() => {
-    const active = ride.phase === "riding" && !ending && !confirming && !picking;
+    const active = ride.phase === "riding" && !ending && !confirming && !picking && ride.quit_ask === null;
     const pending = readButtons(ride.pad, active, ride.free_ride);
     untrack(() => {
       for (const action of pending) {
@@ -173,31 +174,8 @@
     if (!working) ending = false;
   });
 
-  // "Stop" asks first; pausing does not. Nothing is sent until "Stop ride". `stopping`
-  // holds the buttons from the click until Rust reports the release (or the stop failed).
   let confirming = $state(false);
-  let stopping = $state(false);
   let stopButton = $state<HTMLButtonElement>();
-  async function cancelStop() {
-    confirming = false;
-    await tick();
-    // In WebKit a pointer click need not focus its button before opening the dialog.
-    if (!confirming) stopButton?.focus({ preventScroll: true });
-  }
-  $effect(() => {
-    if (!["riding", "paused", "reconnecting"].includes(ride.phase)) confirming = stopping = false;
-  });
-  function stop() {
-    stopping = true;
-    run(async () => {
-      try {
-        await api.stop();
-      } catch (e) {
-        stopping = confirming = false;
-        throw e;
-      }
-    });
-  }
 
   const finished = $derived(ride.phase === "finished");
   let summaryHeading = $state<HTMLHeadingElement>();
@@ -304,9 +282,9 @@
       </div>
       <div class="row trailing-actions" role="group" aria-label="Ride summary actions">
         {#if sessionId !== null}<Export {sessionId} {run} />{/if}
-        <button class:primary={ride.release_ok} onclick={() => run(api.close)}>Done</button>
+        <button class:primary={ride.release_ok} onclick={() => run(() => api.close(ride.generation))}>Done</button>
         {#if !ride.release_ok}
-          <button class="primary" onclick={() => run(api.release)}>Release resistance</button>
+          <button class="primary" onclick={() => run(() => api.retry(ride.generation))}>Release resistance</button>
         {/if}
       </div>
     </div>
@@ -512,9 +490,15 @@
 
     <!-- The right side holds the junction card: the road ahead runs up the middle. -->
     <div class="right">
-      <div class="panel chips">
-        {@render chip("bluetooth", linked, `Trainer: ${linked ? "linked" : ride.phase}`)}
-        {@render chip("heart", ride.hr_bpm !== null, `Heart rate: ${ride.hr_bpm !== null ? "reading" : "none"}`)}
+      <div class="right-top">
+        <button class="panel hud-toggle" aria-label="Ride HUD" aria-pressed={ride.hud}
+          title="Always-on-top HUD" onclick={() => run(ride.hud ? api.closeHud : api.openHud)}>
+          <Glyph name="hud" size={18} /> HUD
+        </button>
+        <div class="panel chips">
+          {@render chip("bluetooth", linked, `Trainer: ${linked ? "linked" : ride.phase}`)}
+          {@render chip("heart", ride.hr_bpm !== null, `Heart rate: ${ride.hr_bpm !== null ? "reading" : "none"}`)}
+        </div>
       </div>
       {#if ride.free_ride}
         <div class="panel junctions" bind:clientWidth={cardWidth} role="group" aria-label="Junctions ahead: up and down pick a row, left and right a way">
@@ -620,9 +604,9 @@
         </dl>
         <div class="controls">
           {#if ride.phase === "paused"}
-            <button class="primary" onclick={() => run(() => api.pause(false))}>Resume</button>
+            <button class="primary" onclick={() => run(() => api.pause(ride.generation, false))}>Resume</button>
           {:else if ride.phase === "riding" || ride.phase === "reconnecting"}
-            <button class="primary" onclick={() => run(() => api.pause(true))}><Glyph name="pause" /> Pause</button>
+            <button class="primary" onclick={() => run(() => api.pause(ride.generation, true))}><Glyph name="pause" /> Pause</button>
           {/if}
           {#if mayStart}
             <button aria-haspopup="dialog" onclick={() => (picking = true)}>Workout</button>
@@ -632,7 +616,7 @@
             bind:this={stopButton}
             class="stop-ride"
             disabled={ride.phase === "releasing"}
-            onclick={() => (ride.phase === "connecting" ? run(api.stop) : (confirming = true))}
+            onclick={() => (ride.phase === "connecting" ? run(() => api.stop(ride.generation, true)) : (confirming = true))}
           >
             {#if ride.phase !== "connecting"}<Glyph name="stop" />{/if}
             {ride.phase === "connecting" ? "Cancel" : "Stop"}
@@ -641,18 +625,7 @@
       </div>
     </div>
   </div>
-  <Confirm
-    open={confirming}
-    title="Stop the ride?"
-    message="The ride is saved, and the bike is eased before it is released."
-    confirmLabel="Stop ride"
-    danger
-    cancelLabel="Keep riding"
-    busy={stopping}
-    busyLabel="Stopping the ride"
-    onconfirm={stop}
-    oncancel={cancelStop}
-  />
+  <StopRide generation={ride.generation} phase={ride.phase} {run} {stopButton} bind:confirming />
   <WorkoutPicker
     open={picking && mayStart}
     start={(id) => {

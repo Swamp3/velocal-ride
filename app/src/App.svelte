@@ -1,7 +1,7 @@
 <script lang="ts">
   import logo from "./assets/velocal.svg";
-  import { onMount, tick } from "svelte";
-  import { api, type Outdated, type Skipped, type State, type Trainer } from "./lib/api";
+  import { onMount, tick, untrack } from "svelte";
+  import { api, pollState, type Outdated, type Skipped, type State, type Trainer } from "./lib/api";
   import Confirm from "./lib/Confirm.svelte";
   import Controls from "./lib/Controls.svelte";
   import Devices from "./lib/Devices.svelte";
@@ -61,32 +61,17 @@
   );
 
   // The opt-in is local and is read without contacting GitHub. Start at most one
-  // automatic check per launch, after the first confirmed idle status.
+  // automatic check per launch, after the first confirmed idle status. An unconfirmed
+  // release comes first: no check and no update notice until it is settled.
   onMount(loadUpdatePreference);
   $effect(() => {
-    if (shouldCheckAtLaunch(appUpdates.autoCheck, appUpdates.attempted, ride?.phase, busy)) {
+    if (shouldCheckAtLaunch(appUpdates.autoCheck, appUpdates.attempted, ride?.phase, busy || ride?.release_ok === false)) {
       void checkForUpdate(true);
     }
   });
 
   // Polled, so a reload picks up a running ride by itself.
-  onMount(() => {
-    let polling = false;
-    const poll = async () => {
-      if (polling) return;
-      polling = true;
-      try {
-        ride = await api.state();
-      } catch (e) {
-        error = String(e);
-      } finally {
-        polling = false;
-      }
-    };
-    poll();
-    const timer = setInterval(poll, 250);
-    return () => clearInterval(timer);
-  });
+  onMount(() => pollState((state) => (ride = state), (e) => (error = String(e))));
 
   // Downloaded map regions older than 30 days; Rust asks Geofabrik at most once a day.
   let outdated = $state<Outdated[]>([]);
@@ -177,15 +162,48 @@
     navigate("Free ride");
   };
 
-  // Quit releases the trainer in Rust before the app exits; a running job asks first.
+  // Quit releases the trainer in Rust before the app exits; a ride or a running job asks first.
+  // `asking` is the Quit button here, `quit_ask` the menu, the window's close button and keys.
   let asking = $state(false);
   let quitting = $state(false);
+  let endsRide = $state(false);
+  const quitAsk = $derived(ride?.quit_ask ?? null);
+  $effect(() => {
+    const ask = quitAsk;
+    if (ask === null) return;
+    // Kept while the trainer is released, so the question does not change under the rider.
+    untrack(() => {
+      if (!quitting) endsRide = ["riding", "paused", "reconnecting"].includes(ride!.phase);
+    });
+    // Rust ends the ride itself when no page confirms the question.
+    void tick().then(() => api.quitSeen(ask));
+  });
+  // The job behind the question is over: its result must not stay hidden.
+  $effect(() => {
+    if (!busy && !quitting) asking = false;
+  });
   const quit = () => {
+    // Rust drops its question when the ride is over; the dialog stays until the app exits.
+    if (quitAsk !== null) asking = true;
     quitting = true;
+    error = "";
     api.quit().catch((e) => {
       quitting = asking = false;
+      // Not left to the next poll: a second click would exit before the rider reads the result.
+      if (ride) ride.quit_ask = null;
       error = String(e);
+      // The summary came up behind the dialog, where it could not take the focus.
+      void tick().then(() => {
+        if (document.activeElement === document.body) document.querySelector<HTMLElement>(".ride-summary h1")?.focus();
+      });
     });
+  };
+  // A failed release is repeated on the same bike, whatever is selected now.
+  const release = () =>
+    run(() => (ride?.release_ok === false ? api.retry(ride.generation) : api.release()), "Releasing resistance");
+  const stay = () => {
+    asking = false;
+    if (quitAsk !== null) api.cancelQuit().then(() => ride && (ride.quit_ask = null), (e) => (error = String(e)));
   };
 
   // RULE: any action that can take more than a moment (network, a big file or database, a
@@ -231,14 +249,14 @@
         {/each}
       </nav>
       <div class="utilities">
-        {#if !busy && ride?.phase === "idle" && appUpdates.latest && (page !== "Profile" || profilePanel !== "About")}
+        {#if !busy && ride?.phase === "idle" && ride.release_ok !== false && appUpdates.latest && (page !== "Profile" || profilePanel !== "About")}
           <button onclick={() => navigate("Profile", { panel: "About" })}>
             New version available
           </button>
         {/if}
         {#if ride?.fake}<span class="badge">Fake trainer</span>{/if}
-        <button disabled={busy} onclick={() => run(api.release, "Releasing resistance")}>Release resistance</button>
-        <span class="quiet"><button disabled={quitting} onclick={() => (busy ? (asking = true) : quit())}><Glyph name="quit" size={16} /> Quit</button></span>
+        <button disabled={busy} onclick={release}>Release resistance</button>
+        <span class="quiet"><button disabled={quitting} onclick={() => (busy ? ((endsRide = false), (asking = true)) : quit())}><Glyph name="quit" size={16} /> Quit</button></span>
       </div>
     </header>
   {/if}
@@ -246,7 +264,7 @@
   {#if error}<p class="error" class:toast={riding} role="alert">{error}</p>{/if}
 
   {#if ride && onRide}
-    <Ride {ride} {run} />
+    {#key ride.generation}<Ride {ride} {run} />{/key}
   {:else}
     {#if ride?.message}<p role="status">{ride.message}</p>{/if}
     {#if ride?.download}
@@ -255,7 +273,15 @@
       <Status text={working} />
     {/if}
     {#if done}<p role="status">{done}</p>{/if}
-    {#if ride?.release_ok === false}<pre class="error">{ride.fallbacks}</pre>{/if}
+    {#if ride?.warning}<p class="error">{ride.warning}</p>{/if}
+    {#if ride?.release_ok === false}
+      {@const generation = ride.generation}
+      <pre class="error">{ride.fallbacks}</pre>
+      <p class="row">
+        <button class="primary" disabled={busy} onclick={release}>Release resistance</button>
+        <button disabled={busy} onclick={() => run(() => api.close(generation, true))}>Dismiss release warning</button>
+      </p>
+    {/if}
     {#if notice}
       <p class="row" role="status">
         {notice}
@@ -316,13 +342,17 @@
   {/if}
 
   <Confirm
-    open={asking}
-    title="Quit while busy?"
-    message="Something is still running. Quitting stops it and releases the trainer first."
-    confirmLabel="Quit"
+    open={asking || quitAsk !== null}
+    title={endsRide ? "Stop the ride and quit?" : "Quit while busy?"}
+    message={endsRide
+      ? "The ride is saved and the trainer is released first."
+      : "Something is still running. Quitting stops it and releases the trainer first."}
+    confirmLabel={endsRide ? "Stop and quit" : "Quit"}
+    cancelLabel={endsRide ? "Keep riding" : "Cancel"}
+    danger={endsRide}
     busy={quitting}
     busyLabel="Releasing the trainer"
     onconfirm={quit}
-    oncancel={() => (asking = false)}
+    oncancel={stay}
   />
 </main>

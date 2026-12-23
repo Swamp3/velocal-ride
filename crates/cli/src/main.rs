@@ -3,8 +3,8 @@ mod ride;
 use anyhow::{Context, Result, bail};
 use std::io::Write;
 use trainer::control::{
-    CW, ERG_WATTS, FALLBACKS, GRADE_PCT, easy, lock, release, rescue, simulation, simulation_cw,
-    take_control, target_power,
+    CW, ERG_WATTS, FALLBACKS, GRADE_PCT, easy, lock, release, rescue, rescue_easy, simulation,
+    simulation_cw, take_control, target_power,
 };
 use trainer::shutdown::Shutdown;
 use trainer::{Event, Ftms, Trainer, ftms};
@@ -66,7 +66,8 @@ async fn main() -> Result<()> {
             // The emergency path: another program holding the lock is no reason to stop.
             let _held = lock_trainer().map_err(|e| say(&mut std::io::stderr(), format!("{e:#}")));
             let mut trainer = connect().await?;
-            if !rescue(&mut trainer).await? {
+            let easy = rescue_easy(&mut trainer).await;
+            if !rescue(&mut trainer, &easy).await? {
                 say(&mut std::io::stderr(), FALLBACKS);
             }
             trainer.disconnect().await?;
